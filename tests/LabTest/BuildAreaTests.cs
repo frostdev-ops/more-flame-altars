@@ -394,6 +394,338 @@ public sealed class BuildAreaTests
             $"{cells2.Count(v => v.IsSolid)} of {cells2.Length} solid; Kiln's save regions released there: {released} chunk(s)");
     }
 
+    // ---- Disposable-lab experiment (branch experiment/255m) only. The shipped mod and its 240 m cap remain unchanged. ----
+    // The world save writes one record per base zone (build/SaveRegions 0x932a30). For each record the voxel serializer
+    // (0x83d200, server 26430253) collects the keys of the stored 16 m chunks that touch the record's box into a scratch
+    // array {data, count, capacity, grow, allocator|flag} with 4,096 entries inline on its stack (0x83d2fa) and no
+    // allocator ([rbp] = 0): its grow callback (0x832de0) refuses past 4,096 and the chunk is skipped without a message.
+    // The hooks below count the candidates, report what each record selected, and (only when widened) hand the
+    // collector a heap buffer of 16,384 entries for the duration of one record.
+    private const string ExperimentSide = "kiln/data/mfa255-side.txt";
+    /// <summary>Present: the collector is widened from mod load on, for every save of this start (the owner's test).</summary>
+    internal const string WidenMarker = "kiln/data/mfa255-widen-collector";
+    private const int InlineKeys = 4096, WideKeys = 16384;
+    private static double WantedSide => double.Parse(File.ReadAllText(ExperimentSide), CultureInfo.InvariantCulture);
+
+    private static HookHandle? _voxelSaveHook, _collectorBeginHook, _collectorCandidateHook, _collectorEndHook;
+    internal static volatile bool WidenCollector;
+    private static long _candidates;
+    private static Vector3 _recordMin, _recordMax;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<nuint, nuint> _collectorBuffers = new();
+    /// <summary>Per save record, in the order the save wrote them: (min, max, candidates, selected, capacity).</summary>
+    internal static readonly System.Collections.Concurrent.ConcurrentQueue<(Vector3 Min, Vector3 Max, long Candidates, ulong Selected, ulong Capacity)> Records = new();
+
+    internal static unsafe void ReleaseExperimentHooks()
+    {
+        _collectorBeginHook?.Dispose(); _collectorCandidateHook?.Dispose(); _collectorEndHook?.Dispose(); _voxelSaveHook?.Dispose();
+        _collectorBeginHook = _collectorCandidateHook = _collectorEndHook = _voxelSaveHook = null;
+        foreach (var p in _collectorBuffers.Values) NativeMemory.Free((void*)p);
+        _collectorBuffers.Clear();
+    }
+
+    /// <summary>The image base, from an interior pattern of build/SaveRegions (0x932a30) that Kiln's own detour on its
+    /// entry leaves alone. Server 26430253 only: every RVA below is that build's.</summary>
+    private static nuint ImageBase()
+    {
+        var interior = Symbols.Find("0F 29 70 D8 33 F6 0F 29 78 C8 4D 8B F0");
+        Assert.True(interior != 0, "SaveRegions interior signature");
+        return interior - 0x1b - 0x932a30;
+    }
+
+    internal static unsafe void InstallCollectorHooks()
+    {
+        if (_collectorEndHook is not null) return;
+        var imageBase = ImageBase();
+        // the setup's exact bytes (0x83d2f8: xor ecx,ecx; mov [rbp-0x10],0x1000; lea rax,[rbp+8]; ...) or no hooks at all
+        var setup = Memory.ReadBytes(imageBase + 0x83d2f8, 14);
+        Assert.Equal("33C948C745F000100000488D4508", Convert.ToHexString(setup), "voxel serializer's collector setup");
+        _voxelSaveHook = Hooks.Mid(imageBase + 0x83db00, (ref Registers r) =>
+        {
+            var a = Memory.ReadBytes(r.R8, 32);
+            _recordMin = new Vector3(BitConverter.ToSingle(a, 0), BitConverter.ToSingle(a, 4), BitConverter.ToSingle(a, 8));
+            _recordMax = new Vector3(BitConverter.ToSingle(a, 16), BitConverter.ToSingle(a, 20), BitConverter.ToSingle(a, 24));
+        });
+        // after first() returned (0x83d331): the array is set up and empty
+        _collectorBeginHook = Hooks.Mid(imageBase + 0x83d331, (ref Registers r) =>
+        {
+            Interlocked.Exchange(ref _candidates, 0);
+            if (!WidenCollector) return;
+            var array = (ulong*)(r.Rbp - 0x20);
+            if (array[0] != r.Rbp + 8 || array[1] != 0 || array[2] != InlineKeys || array[4] != 0)
+                throw new InvalidOperationException("Unexpected serializer scratch-array layout");
+            var buffer = (nuint)NativeMemory.Alloc(WideKeys * 8);
+            if (!_collectorBuffers.TryAdd((nuint)array, buffer))
+            { NativeMemory.Free((void*)buffer); throw new InvalidOperationException("Reentrant collector frame"); }
+            array[0] = buffer; array[2] = WideKeys;
+        });
+        // a chunk whose box touches the record's box, right before the append (0x83d42f: mov rcx,[rbp-0x18])
+        _collectorCandidateHook = Hooks.Mid(imageBase + 0x83d42f, (ref Registers r) => Interlocked.Increment(ref _candidates));
+        // before the array's reset (0x83d9d6: call 0x84a610(array, 0, 0)), the function's only normal exit path
+        _collectorEndHook = Hooks.Mid(imageBase + 0x83d9d6, (ref Registers r) =>
+        {
+            var array = (ulong*)r.Rcx;
+            var candidates = Interlocked.Read(ref _candidates);
+            Records.Enqueue((_recordMin, _recordMax, candidates, array[1], array[2]));
+            if (candidates >= 3500)
+                Say($"EXPERIMENT record min {_recordMin} max {_recordMax}: candidates {candidates}, selected {array[1]}, " +
+                    $"scratch capacity {array[2]}, skipped {candidates - (long)array[1]}");
+            if (!_collectorBuffers.TryRemove(r.Rcx, out var buffer)) return;
+            array[0] = r.Rbp + 8; array[1] = 0; array[2] = InlineKeys;
+            NativeMemory.Free((void*)buffer);
+        });
+        Say($"EXPERIMENT collector hooks installed (widened: {WidenCollector})");
+    }
+
+    private static unsafe void LogNativeRegions(nuint bzs)
+    {
+        WidenCollector = File.Exists(WidenMarker);
+        InstallCollectorHooks();
+        var builder = (delegate* unmanaged<byte*, ulong*, nuint, byte*>)(ImageBase() + 0x932a30);
+        var memory = (byte*)NativeMemory.AllocZeroed(4096 * 0x30);
+        try
+        {
+            var list = stackalloc ulong[4] { (ulong)memory, 0, 4096, 0 };
+            var result = stackalloc byte[16];
+            builder(result, list, bzs);
+            Assert.Equal((byte)0, result[0], "native save-region builder succeeded");
+            Say($"EXPERIMENT SaveRegions count {list[1]}");
+            for (ulong i = 0; i < list[1]; i++)
+            {
+                var b = memory + i * 0x30;
+                var lo = (float*)(b + 0x10); var hi = (float*)(b + 0x20);
+                Say($"EXPERIMENT save region {i} id {new Guid(new ReadOnlySpan<byte>(b, 16))} " +
+                    $"min ({lo[0]}, {lo[1]}, {lo[2]}) max ({hi[0]}, {hi[1]}, {hi[2]}) " +
+                    $"side ({hi[0]-lo[0]}, {hi[1]-lo[1]}, {hi[2]-lo[2]})");
+            }
+        }
+        finally { NativeMemory.Free(memory); }
+    }
+
+    /// <summary>A save through Kiln.Saves, copied before anything else writes the file; the collector's records of it.</summary>
+    private static async Task<List<(Vector3 Min, Vector3 Max, long Candidates, ulong Selected, ulong Capacity)>> SaveAndCopy(string copy)
+    {
+        while (Records.TryDequeue(out _)) { }
+        var saved = await Saves.Request();
+        Say($"EXPERIMENT save (widened: {WidenCollector}) result {saved}");
+        Assert.True(saved.Ok, $"explicit save succeeded: {saved}");
+        File.Copy("savegame/world0.ksd", copy, true);
+        Say($"EXPERIMENT save copied to {copy}");
+        return [.. Records];
+    }
+
+    [KilnTest(Order = 20, TimeoutSeconds = 120)]
+    public async Task Experiment_snapshot_table_zones_and_save_regions(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        var bzs = await ZoneSystem(t);
+        await t.Ticks(40);
+        var table = Assert.NotNull(Assets.Reflect(Balancing), "balancing table");
+        for (var level = 0; level < GameSides.Length; level++)
+            Say($"EXPERIMENT table level {level}: {table[$"buildzoneSizesPerAltarLevel[{level}].x"]}");
+        foreach (var b in Build.Bases)
+        {
+            var raw = World.ReadBytes(b.Altar, "BaseIdComponent");
+            Say($"EXPERIMENT altar {b.Altar} at {P(b.Center)} side {V(b.Half * 2)} shape {Shape(b.Altar)} " +
+                $"base-component {(raw is null ? "none" : Convert.ToHexString(raw))}");
+        }
+        LogNativeRegions(bzs);
+        var value = Convert.ToDouble(table["buildzoneSizesPerAltarLevel[4].x"], CultureInfo.InvariantCulture);
+        Assert.True(Math.Abs(value - WantedSide) < 0.01, $"experiment table side {value}, requested {WantedSide}");
+    }
+
+    private const string ExperimentVoxels = "kiln/data/mfa255-voxels.json";
+
+    [KilnTest(Order = 21, TimeoutSeconds = 240)]
+    public async Task Experiment_seed_native_save_without_sidecar_coverage(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        Assert.False(File.Exists(ExperimentVoxels), "seed only on a fresh disposable copy");
+        var bzs = await ZoneSystem(t);
+        var at = new WorldPosition(6000, 1200, 6000);
+        Assert.True(Build.Bases.All(b => Math.Abs(b.Center.X - at.X) > 500 || Math.Abs(b.Center.Z - at.Z) > 500),
+            "isolated experiment altar, away from all copied bases");
+        var altar = await PlaceLevel4Altar(t, at);
+        var zone = Build.Bases.First(b => b.Altar == altar);
+        var c = zone.Center;
+        using (var q = new Queries(bzs))
+        {
+            Say($"EXPERIMENT isolated altar {altar} center {P(c)} full side {V(zone.Half * 2)} " +
+                $"permission20={q.Inside(c.X + 20, c.Y, c.Z)} permission120={q.Inside(c.X + 120, c.Y, c.Z)} " +
+                $"permission180={q.Inside(c.X + 180, c.Y, c.Z)}");
+            Assert.True(q.Inside(c.X + 120, c.Y, c.Z), "game zone predicate permits 120 m from altar");
+            Assert.False(q.Inside(c.X + 180, c.Y, c.Z), "180 m exterior control is outside all bases");
+        }
+        var samples = new JsonArray();
+        foreach (var (name, dx, dz, mat, keep) in new[] {
+            ("inner-block", 20, 0, (byte)143, true), ("outer-block", 120, 0, (byte)143, true),
+            ("outer-terrain", 0, 120, (byte)1, true), ("exterior-control", 180, 0, (byte)143, false) })
+        {
+            var cell = Build.CellOf(new WorldPosition(c.X + dx, c.Y, c.Z + dz));
+            var box = new CellBox(cell.X, cell.Y, cell.Z, 8, 8, 8);
+            var before = await Build.ReadAsync(box);
+            Assert.True(before.All(v => v.IsAir), $"{name}: empty-sky control before write");
+            var cells = Enumerable.Repeat(Voxel.Of(mat), 512).ToArray();
+            var result = await Build.WriteAsync(box, cells, new BuildOptions { Flags = BuildFlags.InBases, Journal = false });
+            Assert.True(result.Ok, $"{name}: write {result.Refusal}");
+            var released = Build.Release(box);
+            var after = await Build.ReadAsync(box);
+            Assert.True(after.All(v => v == Voxel.Of(mat)), $"{name}: exact read-back");
+            Say($"EXPERIMENT seeded {name} cell ({box.X},{box.Y},{box.Z}) 512/512 raw {Voxel.Of(mat).Raw:x4}, " +
+                $"released {released} Kiln chunks; native-coverage expected {keep}");
+            samples.Add(new JsonObject { ["name"] = name, ["x"] = box.X, ["y"] = box.Y, ["z"] = box.Z,
+                ["raw"] = (int)Voxel.Of(mat).Raw, ["keep"] = keep });
+        }
+        File.WriteAllText(ExperimentVoxels, samples.ToJsonString());
+        LogNativeRegions(bzs);
+    }
+
+    /// <summary>A Flame Altar spawned at a position, raised to level 4 (the experiment's side) with a tracked write of its
+    /// Level component (reflected Level.dataStorage is {current, max} at +8; the vanilla max 5 stays).</summary>
+    private static async Task<EntityId> PlaceLevel4Altar(TestContext t, WorldPosition at)
+    {
+        var altar = Build.PlaceProp("Home_Base_FlameAltar", at, null, 0,
+            new BuildOptions { Flags = BuildFlags.AllowAltars | BuildFlags.InBases, Journal = false });
+        Assert.False(altar.IsNone, $"spawned a disposable altar at {P(at)}");
+        await t.Until(() => Build.Bases.Any(b => b.Altar == altar), TimeSpan.FromSeconds(60));
+        var levelWrite = await World.WriteAt(altar, "Level", 8, 4u);
+        Assert.True(levelWrite.Ok, $"tracked level-4 write: {levelWrite}");
+        await t.Until(() => Build.Bases.Any(b => b.Altar == altar && Math.Abs(b.Half.X * 2 - WantedSide) < 0.01),
+            TimeSpan.FromSeconds(30));
+        return altar;
+    }
+
+    [KilnTest(Order = 23, TimeoutSeconds = 240)]
+    public async Task Experiment_reseed_and_complete_explicit_save(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        var bzs = await ZoneSystem(t);
+        await t.Ticks(40);
+        var altar = Build.Bases.Single(b => Math.Abs(b.Center.X - 6000.25) < 1 && Math.Abs(b.Center.Z - 6000.25) < 1);
+        Say($"EXPERIMENT existing Level {Convert.ToHexString(World.ReadBytes(altar.Altar, "Level")!)} side {V(altar.Half * 2)}");
+        foreach (var sample in JsonNode.Parse(File.ReadAllText(ExperimentVoxels))!.AsArray())
+        {
+            var p = sample!.AsObject();
+            var box = new CellBox(p["x"]!.GetValue<int>(), p["y"]!.GetValue<int>(), p["z"]!.GetValue<int>(), 8, 8, 8);
+            var cells = Enumerable.Repeat(new Voxel((ushort)p["raw"]!.GetValue<int>()), 512).ToArray();
+            var result = await Build.WriteAsync(box, cells, new BuildOptions { Flags = BuildFlags.InBases, Journal = false });
+            Assert.True(result.Ok, $"reseed {p["name"]}: {result.Refusal}");
+            Build.Release(box);
+        }
+        LogNativeRegions(bzs);
+        await SaveAndCopy("kiln/data/mfa255-explicit.ksd");
+    }
+
+    [KilnTest(Order = 22, TimeoutSeconds = 180)]
+    public async Task Experiment_reload_exact_voxels(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        await ZoneSystem(t);
+        var samples = JsonNode.Parse(File.ReadAllText(ExperimentVoxels))!.AsArray();
+        // what to expect per sample: the seed's "keep", or kiln/data/mfa255-expect.json {"name": true|false} for a start
+        // after a round trip (a vanilla save keeps only the game's own 160 m area)
+        var expect = File.Exists("kiln/data/mfa255-expect.json")
+            ? JsonNode.Parse(File.ReadAllText("kiln/data/mfa255-expect.json"))!.AsObject() : null;
+        var failures = new List<string>();
+        foreach (var sample in samples)
+        {
+            var p = sample!.AsObject();
+            var name = p["name"]!.GetValue<string>();
+            var box = new CellBox(p["x"]!.GetValue<int>(), p["y"]!.GetValue<int>(), p["z"]!.GetValue<int>(), 8, 8, 8);
+            var raw = (ushort)p["raw"]!.GetValue<int>();
+            var actual = await Build.ReadAsync(box);
+            var matches = actual.Count(v => v.Raw == raw);
+            var keep = expect?[name]?.GetValue<bool>() ?? p["keep"]!.GetValue<bool>();
+            var want = keep ? 512 : 0;
+            Say($"EXPERIMENT reload {name} exact {matches}/512, expected {want}; nonair {actual.Count(v => !v.IsAir)}");
+            if (matches != want) failures.Add($"{name}: {matches}/512, expected {want}");
+        }
+        Assert.True(failures.Count == 0, string.Join("; ", failures));
+    }
+
+    /// <summary>One save of the world as it is, with the collector as the marker says, copied to
+    /// kiln/data/mfa255-copy-(widened|capped).ksd; every record's candidates and selection logged.</summary>
+    [KilnTest(Order = 24, TimeoutSeconds = 120)]
+    public async Task Experiment_save_copy(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        var bzs = await ZoneSystem(t);
+        await t.Ticks(40);
+        LogNativeRegions(bzs);
+        var records = await SaveAndCopy($"kiln/data/mfa255-copy-{(WidenCollector ? "widened" : "capped")}.ksd");
+        var big = records.Where(r => r.Candidates > InlineKeys).ToList();
+        Say($"EXPERIMENT save wrote {records.Count} record(s); {big.Count} with more than {InlineKeys} candidates; " +
+            $"skipped {records.Sum(r => r.Candidates - (long)r.Selected)} chunk(s) in all");
+        if (WidenCollector) Assert.True(records.All(r => (long)r.Selected == r.Candidates), "widened: every candidate selected");
+    }
+
+    // ---- 240 m: one record's chunk count at the shipped cap. A 240 m side spans 16 chunks per axis unless a face lies
+    // exactly on the 16 m chunk grid; then the serializer also takes the stored chunks that only touch that face (17). ----
+    private const string Alignment = "kiln/data/mfa255-alignment.json";
+
+    [KilnTest(Order = 25, TimeoutSeconds = 300)]
+    public async Task Experiment_240_alignment_seed(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        Assert.True(Math.Abs(WantedSide - 240) < 0.01, "this check runs with a 240 m side");
+        Assert.False(File.Exists(Alignment), "seed only on a fresh disposable copy");
+        await ZoneSystem(t);
+        // a probe altar first: where a requested position puts the zone's centre
+        var probeAt = new WorldPosition(7000, 1200, 7000);
+        var probe = await PlaceLevel4Altar(t, probeAt);
+        var pc = Build.Bases.First(b => b.Altar == probe).Center;
+        double dx = pc.X - probeAt.X, dz = pc.Z - probeAt.Z;
+        Say($"EXPERIMENT probe altar {probe} requested {P(probeAt)} centre {P(pc)} (offset {F(dx)}, {F(dz)})");
+        // A: centre x = 6008, so its x faces are 5888 = 368 x 16 and 6128 = 383 x 16; B and C: 240 m neighbours whose own
+        // zones hold the chunks just outside A's two x faces (x 367 and 383) but do not overlap A; D: a control whose
+        // faces lie on no 16 m line
+        var layout = new (string Name, double X, double Z)[] { ("A", 6008, 6000), ("B", 5760, 6000), ("C", 6258, 6000), ("D", 6603, 6603.3) };
+        var state = new JsonArray();
+        foreach (var (name, x, z) in layout)
+        {
+            var at = new WorldPosition(x - dx, 1200.3, z - dz);
+            var altar = await PlaceLevel4Altar(t, at);
+            var zone = Build.Bases.First(b => b.Altar == altar);
+            var lo = new[] { zone.Center.X - zone.Half.X, zone.Center.Y - zone.Half.Y, zone.Center.Z - zone.Half.Z };
+            var hi = new[] { zone.Center.X + zone.Half.X, zone.Center.Y + zone.Half.Y, zone.Center.Z + zone.Half.Z };
+            var aligned = Enumerable.Range(0, 3).Select(i => lo[i] % 16 == 0 || hi[i] % 16 == 0).ToArray();
+            Say($"EXPERIMENT alignment altar {name} {altar} centre {P(zone.Center)} side {V(zone.Half * 2)} " +
+                $"min ({F(lo[0])}, {F(lo[1])}, {F(lo[2])}) max ({F(hi[0])}, {F(hi[1])}, {F(hi[2])}) on the 16 m grid x/y/z {string.Join("/", aligned)}");
+            state.Add(new JsonObject { ["name"] = name, ["entity"] = altar.ToString(), ["cx"] = zone.Center.X, ["cy"] = zone.Center.Y, ["cz"] = zone.Center.Z });
+        }
+        File.WriteAllText(Alignment, state.ToJsonString());
+    }
+
+    /// <summary>After a restart (the zones' chunks are stored): one capped and one widened save of the same state, with
+    /// every record's candidates; the copies go to kiln/data/mfa255-240-(capped|widened).ksd for the offline reading.</summary>
+    [KilnTest(Order = 26, TimeoutSeconds = 300)]
+    public async Task Experiment_240_alignment_saves(TestContext t)
+    {
+        if (!File.Exists(ExperimentSide)) Assert.Skip("Disposable size-experiment marker absent");
+        Assert.True(File.Exists(Alignment), "after the seed's start");
+        var bzs = await ZoneSystem(t);
+        await t.Ticks(40);
+        LogNativeRegions(bzs);
+        var results = new Dictionary<bool, List<(Vector3 Min, Vector3 Max, long Candidates, ulong Selected, ulong Capacity)>>();
+        foreach (var widen in new[] { false, true })
+        {
+            WidenCollector = widen;
+            results[widen] = await SaveAndCopy($"kiln/data/mfa255-240-{(widen ? "widened" : "capped")}.ksd");
+        }
+        WidenCollector = false;
+        foreach (var node in JsonNode.Parse(File.ReadAllText(Alignment))!.AsArray())
+        {
+            var p = node!.AsObject();
+            var cx = (float)p["cx"]!.GetValue<double>();
+            var cz = (float)p["cz"]!.GetValue<double>();
+            foreach (var widen in new[] { false, true })
+            {
+                var r = results[widen].FirstOrDefault(x => Math.Abs((x.Min.X + x.Max.X) / 2 - cx) < 0.5 && Math.Abs((x.Min.Z + x.Max.Z) / 2 - cz) < 0.5);
+                Say($"EXPERIMENT 240 altar {p["name"]} {(widen ? "widened" : "capped")}: candidates {r.Candidates}, selected {r.Selected}, " +
+                    $"skipped {r.Candidates - (long)r.Selected}");
+            }
+        }
+    }
+
     /// <summary>The game's base system (PlayerBasesSystem) after its rebuild: how many bases the world's zones make, and
     /// which zones each base holds. The pointer comes from mergeBases' hook, so this needs beyondSixteen in the start.</summary>
     [KilnTest(Order = 14, TimeoutSeconds = 60)]

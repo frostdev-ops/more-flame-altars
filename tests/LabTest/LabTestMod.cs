@@ -12,7 +12,20 @@ namespace MoreFlameAltars.LabTest;
 public sealed class LabTestMod : Mod
 {
     internal static Logger? Logger;
-    public override void OnLoad() => Logger = Log;
+
+    public override void OnLoad()
+    {
+        Logger = Log;
+        // Disposable 255 m experiment (branch experiment/255m): with the marker file, every world save of this start gets
+        // the widened chunk collector, not only the saves the tests request (the owner's client test).
+        if (File.Exists(BuildAreaTests.WidenMarker))
+        {
+            BuildAreaTests.WidenCollector = true;
+            BuildAreaTests.InstallCollectorHooks();
+        }
+    }
+
+    public override void OnUnload() => BuildAreaTests.ReleaseExperimentHooks();
 }
 
 public sealed class Tests

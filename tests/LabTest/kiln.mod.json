@@ -1,0 +1,11 @@
+{
+  "id": "more-flame-altars-labtest",
+  "name": "More Flame Altars lab test",
+  "version": "0.1.0",
+  "apiVersion": "0.2.10",
+  "entryAssembly": "LabTest.dll",
+  "side": "server",
+  "advanced": true,
+  "dependencies": { "more-flame-altars": "0.4.1" },
+  "writes": ["Level"]
+}

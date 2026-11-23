@@ -26,6 +26,7 @@
     <KilnGameIds>None</KilnGameIds>
     <!-- BaseMergeHook.cs reads and writes the game's base system through pointers -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants Condition="'$(Mfa255mExperiment)' == 'true'">$(DefineConstants);MFA_255M_EXPERIMENT</DefineConstants>
     <!-- nothing to bake (no quests, skill nodes or VFX defined in code); the dev.28 bake host crashes on this machine
          (KILN032, TypeInitializationException in <Module>), and turning it off leaves the package the same -->
     <KilnBake>false</KilnBake>

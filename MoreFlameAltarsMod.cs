@@ -228,6 +228,17 @@ public sealed partial class MoreFlameAltarsMod : Mod
         if (Raise(s.WaterSources, s.ExtraWaterSources, WaterCap) is { } water) block.Set["waterSourcesPerFlameLevel[*]"] = water;
         if (Scale(s.BuildArea) is { } area)
             foreach (var axis in BuildAreaAxes) block.Set[$"buildzoneSizesPerAltarLevel[*].{axis}"] = area;
+#if MFA_255M_EXPERIMENT
+        // Throwaway lab build only: exact upper-level sides, never compiled into a normal build.
+        var experimentPath = "kiln/data/mfa255-side.txt";
+        if (File.Exists(experimentPath))
+        {
+            var side = double.Parse(File.ReadAllText(experimentPath), System.Globalization.CultureInfo.InvariantCulture);
+            if (!double.IsFinite(side) || side < 240 || side > 320) throw new InvalidOperationException("Lab side must be 240..320 m");
+            foreach (var level in new[] { 4, 5 })
+                foreach (var axis in BuildAreaAxes) block.Set[$"buildzoneSizesPerAltarLevel[{level}].{axis}"] = side;
+        }
+#endif
         return block.Set.Count == 0 ? null : block;
     }
 
