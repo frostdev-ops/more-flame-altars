@@ -613,7 +613,35 @@ RunPath("switching the merge off while it is in effect", () =>
         var answer = (string)Call(mod, "ApplyNow")!;
         Check(Convert.ToBoolean(cfg.Entries.First(e => e.Path == "beyondSixteen").FileValue) && answer.Contains("beyondSixteen stays on"),
             "a config change that switches the merge off while it is in effect is set back, with the reason");
+        // review 0.4.4: the set-back cannot be written (a config folder the server may not write). The switches still count
+        // as on for the live limit (every HookRules caller, a player's disconnect too, reads the file again): above 16 and
+        // merged, so the server does not tell its players to un-merge while it stays merged itself
+        int LiveCap()
+        {
+            var rules = Call(mod, "HookRules")!;
+            var live = rules.GetType().GetProperty("Live")!.GetValue(rules)!;
+            return (int)live.GetType().GetProperty("Cap")!.GetValue(live)!;
+        }
+        Check(LiveCap() == 128, "merged, both switches on: the live limit goes up to 128");
+        Check(cfg.TrySet("beyondSixteen", false, out _), "the file says beyondSixteen off again");
+        var folder = Path.GetDirectoryName(cfg.FilePath)!;
+        var mode = File.GetUnixFileMode(folder);
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var held = (string)Call(mod, "ApplyNow")!;
+            Check(held.Contains("beyondSixteen stays on") && held.Contains("failed") &&
+                  !Convert.ToBoolean(cfg.Entries.First(e => e.Path == "beyondSixteen").FileValue),
+                "the set-back cannot be written: refused all the same, and the answer says the file still holds off");
+            Check(LiveCap() == 128, "the file says off but the merge is held: the live limit stays above 16 (a player's game keeps merging)");
+        }
+        finally { File.SetUnixFileMode(folder, mode); }
+        // the held merge ends (16 altar zones or fewer): the next settings check applies the file's off
         mergedNow.SetValue(null, (Func<int>)(() => 0));
+        modType.GetField("_nextSettingsCheck", instance)!.SetValue(mod, 0L);
+        modType.GetMethod("CheckSettings", instance)!.Invoke(mod, [default(TickInfo)]);
+        Check(LiveCap() == 16, "the held merge has ended: the settings check applies the file's beyondSixteen off");
+        Check(cfg.TrySet("beyondSixteen", true, out _), "beyondSixteen on again in the file");
         Check(Save([16, 10, 0, 0, 0, 1, 100]).Ok && !Convert.ToBoolean(cfg.Entries.First(e => e.Path == "beyondSixteen").FileValue),
             "with no base merged, switching beyondSixteen off is saved");
     }

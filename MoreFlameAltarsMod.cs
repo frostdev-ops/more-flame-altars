@@ -155,9 +155,18 @@ public sealed partial class MoreFlameAltarsMod : Mod
     }
 
     /// <summary>The hook's rules: this start's table was made with the running settings (what OnBoot read); the answer
-    /// follows the settings as they are saved now.</summary>
-    private AltarLimitHook.Rules HookRules() =>
-        new(AltarRule.Of(Cfg().Value), AltarRule.Of(SettingIndex.From(Saved(Cfg()))));
+    /// follows the settings as they are saved now, with beyondSixteen and mergeBases on while <see cref="_mergeHeld"/>.</summary>
+    private AltarLimitHook.Rules HookRules()
+    {
+        var saved = SettingIndex.From(Saved(Cfg()));
+        if (_mergeHeld) saved.BeyondSixteen = saved.MergeBases = true;
+        return new(AltarRule.Of(Cfg().Value), AltarRule.Of(saved));
+    }
+
+    /// <summary>ApplyNow refused switching the merge off and could not write the switches back: the file says off, but they
+    /// count as on until the next start or until the merge ends, so the limit stays above 16 and players keep merging
+    /// with the server (every caller of <see cref="HookRules"/>, a player's disconnect too, reads the file again).</summary>
+    private bool _mergeHeld;
 
     /// <summary>After the settings changed (tick thread): with the hook in, or beyondSixteen just switched on, the altar
     /// settings apply at once, here and in every joined Kiln client. Says what applies when.</summary>
@@ -179,7 +188,8 @@ public sealed partial class MoreFlameAltarsMod : Mod
         _nextSettingsCheck = now + 1000;
         // a server, or a game that hosts its world, merges by its own settings (a joined game: by the server's, OnLimits)
         BaseMergeHook.SetEnabled(BaseMergeHook.Installed && _mergeWanted);
-        if (_observedSettings is { } old && old.SequenceEqual(Saved(Cfg()))) return;
+        // a held merge (see _mergeHeld) that has ended: the file's settings apply now, as when they were switched off then
+        if (_observedSettings is { } old && old.SequenceEqual(Saved(Cfg())) && !(_mergeHeld && MergedZonesNow() <= AltarCap)) return;
         ApplyNow();
     }
 
@@ -208,6 +218,8 @@ public sealed partial class MoreFlameAltarsMod : Mod
             Log.Warn("More Flame Altars: " + refused.Trim());
         }
         _observedSettings = Saved(Cfg());
+        _mergeHeld = refused is not null &&
+                     (_observedSettings[SettingIndex.BeyondSixteen] == 0 || _observedSettings[SettingIndex.MergeBases] == 0);
         var saved = SettingIndex.From(_observedSettings);
         if (refused is not null) saved.BeyondSixteen = saved.MergeBases = true;
         WarnBuildAreaCap(saved.BuildArea);
