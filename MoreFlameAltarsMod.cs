@@ -291,8 +291,9 @@ public sealed partial class MoreFlameAltarsMod : Mod
         return $"{what}: this world's {mergedZones} altar zones are one merged base right now, and switching it off while the world " +
                "runs would split them into the game's 16 bases at once (the altars past those 16 would lose comfort, base chests and " +
                "survivor beds). To go back to separate bases: remove Flame Altars until 16 altar zones or fewer are left (the merge " +
-               "ends by itself), then switch it off. Or stop the server (or close the world you host), set it in " +
-               "kiln/config/more-flame-altars.json and start again: the game then makes its own 16 bases.";
+               "ends by itself), then switch it off. Or stop the server, set it in kiln/config/more-flame-altars.json and " +
+               "start it again (a world you host: close it, set it in Kiln's menu > Mods > More Flame Altars > Config, and " +
+               "host it again): the game then makes its own 16 bases.";
     }
 
     /// <summary>The boot patch for these settings, or null when they leave every number as the game has it.</summary>

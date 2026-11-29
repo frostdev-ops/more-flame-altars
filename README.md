@@ -137,12 +137,15 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
   more than 32 Flame Altars: in a merged world, more than 32 altar zones.
 - **Switching off while merged is refused.** While more than 16 altar zones are one merged base, `beyondSixteen` and
   `mergeBases` cannot be switched off while the world runs: `/altars`, `/altars set` and the console refuse it with
-  the reason, and a change in Kiln's settings menu or in the file is set back. Switching off would split the merged
-  base into the game's 16 bases at once, and the altars past those 16 would lose comfort, base chests and survivor
-  beds. To go back to separate bases, remove Flame Altars until 16 altar zones or fewer are left (the merge then ends
-  by itself) and switch them off. Or stop the server (or close the world you host), set them off in
-  `kiln/config/more-flame-altars.json` and start again: the game then makes its own 16 bases from the altar zones,
-  and the altars past them are build-only. The `/altars` window says which case your world is in.
+  the reason, and a change in Kiln's settings menu or in the file is set back (when the file cannot be written, both
+  still count as on until the next start). Switching off would split the merged base into the game's 16 bases at
+  once, and the altars past those 16 would lose comfort, base chests and survivor beds. To go back to separate bases,
+  remove Flame Altars until 16 altar zones or fewer are left (the merge then ends by itself) and switch them off. Or
+  stop the server first, then set them off in `kiln/config/more-flame-altars.json` and start it again (an edit made
+  while the server still runs, as some host panels do before their restart, is set back); in a world you host: close
+  it, switch them off in Kiln's menu > Mods > More Flame Altars > Config, and host it again. The game then makes its
+  own 16 bases from the altar zones, and the altars past them are build-only. The `/altars` window says which case
+  your world is in.
 - **A player's own settings:** a game that joins a server follows the server's altar limit and merge, so its altar
   settings do not have to match. `waterSources` and `buildArea` are read from each game's own settings at its start;
   keep those the same as the server's (Kiln menu > Mods > More Flame Altars > Config, then restart the game). The join

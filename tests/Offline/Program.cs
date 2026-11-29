@@ -583,6 +583,16 @@ RunPath("switching the merge off while it is in effect", () =>
     Check(Refused([16, 10, 0, 0, 0, 1, 100], 33) is { } off && off.Contains("beyondSixteen stays on") && off.Contains("33 altar zones") &&
           off.Contains("16 altar zones or fewer") && off.Contains("kiln/config/more-flame-altars.json"),
         "beyondSixteen off while 33 altar zones are one base: refused, with the reason and the way out");
+    // review 0.4.4: a game that hosts its world keeps its settings in Kiln's profile, not in a kiln/config folder
+    Check(Refused([16, 10, 0, 0, 0, 1, 100], 33) is { } hosted && hosted.Contains("a world you host") &&
+          hosted.Contains("Kiln's menu > Mods > More Flame Altars > Config"),
+        "the way out for a world a player hosts names where that player switches it off");
+    Check(Refused([16, 10, 0, 0, 0, 0, 100], 255) is { } both && both.Contains("beyondSixteen and mergeBases stay on") &&
+          System.Text.Encoding.UTF8.GetByteCount(both) < 1024,
+        "the longest refusal fits the window's answer (AltarsResult text, at most 1024)");
+    var note = (string)modType.GetMethod("BasesNote", statics)!.Invoke(null, [255, 128, true])!;
+    Check(note.Contains("a world you host") && note.Contains("kiln/config/more-flame-altars.json") && note.Length < 1000,
+        "the window's note on a merged world names both ways to switch off, for a server and for a hosted world");
     Check(Refused([50, 10, 0, 0, 1, 0, 100], 33) is { } m && m.Contains("mergeBases stays on"), "mergeBases off while merged: refused");
     Check(Refused([16, 10, 0, 0, 1, 1, 100], 33) is null, "fewer altars with both switches on: allowed (only the limit changes)");
     Check(Refused([16, 10, 0, 0, 0, 0, 100], 0) is null, "both off while no base is merged (16 altar zones or fewer): allowed");

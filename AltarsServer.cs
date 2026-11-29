@@ -186,7 +186,8 @@ public sealed partial class MoreFlameAltarsMod
         if (mergedZones > AltarCap)
             return $"The bases are merged: {mergedZones} altar zones are one base, so beyondSixteen and mergeBases stay on while the world " +
                    "runs. To go back to separate bases, remove altars until 16 zones or fewer are left, or set the two off in " +
-                   "kiln/config/more-flame-altars.json while the server is stopped." + everyone;
+                   "kiln/config/more-flame-altars.json while the server is stopped (a world you host: in Kiln's menu while it is " +
+                   "closed)." + everyone;
         if (altars > AltarCap)
             return $"This world has {altars} Flame Altars: without the merge the game keeps 16 of their zones as bases and the altars " +
                    "past them are build-only. " +
