@@ -357,78 +357,30 @@ finally
     }
 }
 
-// mergeBases' takeover of the client's UI lists (0.4.3 review): the two resize functions serve many lists of the game; a
-// list past its inline room without an allocator gets the mod's storage only when it is a list of the per-base UI info,
-// or when the game asks without mayFail (a copy of one of ours: the game's own function would stop the game).
+// mergeBases no longer touches a player's base window lists (0.4.4): the client's two generic resize functions are not
+// hooked, and the zone list's resize gives storage of the mod's only to a base system's zone list the rebuild saw.
 {
     var hook = modType.Assembly.GetType("MoreFlameAltars.BaseMergeHook")!;
+    Check(hook.GetField("UiZones", statics) is null && hook.GetField("UiZoneIndex", statics) is null && hook.GetMethod("InUiInfo", statics) is null,
+        "no takeover of the base window's lists is left (0.3.0 to 0.4.3 crashed the game's copies of them past 32 altars)");
     var decide = hook.GetMethod("Decide", statics)!;
-    var zonesKind = hook.GetField("UiZones", statics)!.GetValue(null)!;
-    var indexKind = hook.GetField("UiZoneIndex", statics)!.GetValue(null)!;
-    var readWord = hook.GetField("ReadWord", statics)!;
+    var zonesKind = hook.GetField("BaseZones", statics)!.GetValue(null)!;
     var setEnabled = hook.GetMethod("SetEnabled", BindingFlags.Static | BindingFlags.Public)!;
-    var oldRead = readWord.GetValue(null);
-    const int obj = 0xbc8, headroom = 0x20000, uiSize = headroom + 0x28 + 32 * obj;
-    var ui = (nuint)Marshal.AllocHGlobal(uiSize);
-    var foreign = (nuint)Marshal.AllocHGlobal(0x200);
-    Marshal.Copy(new byte[uiSize], 0, (nint)ui, uiSize);
-    Marshal.Copy(new byte[0x200], 0, (nint)foreign, 0x200);
-    bool Mine(nuint a) => a >= ui && a + 8 <= ui + uiSize || a >= foreign && a + 8 <= foreign + 0x200;
-    readWord.SetValue(null, new Func<nuint, ulong?>(a => Mine(a) ? (ulong)Marshal.ReadInt64((nint)a) : null));
-    var header = ui + headroom;
-    var storage = header + 0x28;
-    void Put(nuint at, ulong v) => Marshal.WriteInt64((nint)at, (long)v);
-    ulong Get(nuint at) => (ulong)Marshal.ReadInt64((nint)at);
-    void List(nuint vec, ulong room, ulong allocator)
-    {
-        Put(vec, (ulong)(vec + 0x28));
-        Put(vec + 8, room);
-        Put(vec + 0x10, room);
-        Put(vec + 0x18, 0);
-        Put(vec + 0x20, allocator);
-    }
-    Put(header, (ulong)storage);
-    Put(header + 8, 2);   // two bases
-    Put(header + 0x10, 32);
-    for (var i = 0; i < 3; i++)
-    {
-        List(storage + (nuint)(i * obj) + 0x28, 32, 0);
-        List(storage + (nuint)(i * obj) + 0x958, 64, 0);
-        List(storage + (nuint)(i * obj) + 0xa88, 64, 0);
-    }
-    List(foreign, 64, 0);
-    bool Decide(nuint vec, ulong capacity, bool mayFail, object kind) => (bool)decide.Invoke(null, [vec, capacity, mayFail, kind])!;
-    bool Taken(nuint vec, ulong atLeast) => Get(vec) != (ulong)(vec + 0x28) && Get(vec + 0x10) >= atLeast;
-    var taken = new List<(nuint Vec, object Kind)>();
+    var foreign = (nuint)Marshal.AllocHGlobal(0x400);
     try
     {
+        Marshal.Copy(new byte[0x400], 0, (nint)foreign, 0x400);
+        Marshal.WriteInt64((nint)foreign, (long)(foreign + 0x30));
+        Marshal.WriteInt64((nint)(foreign + 8), 16);
+        Marshal.WriteInt64((nint)(foreign + 0x10), 16);
         setEnabled.Invoke(null, [true]);
-        Check(!Decide(foreign, 128, true, indexKind) && Get(foreign) == (ulong)(foreign + 0x28) && Get(foreign + 0x10) == 64,
-            "a list of the game outside the per-base UI info, past its 64 with mayFail: the game's own answer (no takeover)");
-        var index1 = storage + (nuint)obj + 0x958;
-        Check(Decide(index1, 128, true, indexKind) && Taken(index1, 128), "base 1's first index list in the UI info: the mod's storage");
-        taken.Add((index1, indexKind));
-        var index1b = storage + (nuint)obj + 0xa88;
-        Check(Decide(index1b, 128, true, indexKind) && Taken(index1b, 128), "base 1's second index list in the UI info: the mod's storage");
-        taken.Add((index1b, indexKind));
-        var zones0 = storage + 0x28;
-        Check(Decide(zones0, 64, true, zonesKind) && Taken(zones0, 64), "base 0's zone records in the UI info: the mod's storage");
-        taken.Add((zones0, zonesKind));
-        var index2 = storage + (nuint)(2 * obj) + 0x958;
-        Check(!Decide(index2, 128, true, indexKind) && Get(index2) == (ulong)(index2 + 0x28),
-            "an object past the UI info's count is no list of the mod's");
-        Check(!Decide(storage + (nuint)obj + 0x28, 128, true, indexKind), "an index-list resize at the zone records' place is no list of the mod's");
-        Check(Decide(foreign, 128, false, indexKind) && Taken(foreign, 128),
-            "a list the game must grow and cannot (no mayFail: a copy of one of ours): the mod's storage instead of the game stopping");
-        taken.Add((foreign, indexKind));
+        Check(!(bool)decide.Invoke(null, [foreign, 64UL, zonesKind])! && Marshal.ReadInt64((nint)(foreign + 0x10)) == 16,
+            "a list of the game that is no base system's zone list, past its 16: the game's own resize");
     }
     finally
     {
-        foreach (var (vec, kind) in taken) Decide(vec, 0, false, kind);  // the game's resize to 0: our storage goes back
         setEnabled.Invoke(null, [false]);
-        readWord.SetValue(null, oldRead);
         Marshal.FreeHGlobal((nint)foreign);
-        Marshal.FreeHGlobal((nint)ui);
     }
 }
 
@@ -446,7 +398,7 @@ finally
     const int size = 0x2070, zoneList = 0x1330;
     void Put(nuint at, ulong v) => Marshal.WriteInt64((nint)at, (long)v);
     ulong Get(nuint at) => (ulong)Marshal.ReadInt64((nint)at);
-    bool Decide(nuint vec, ulong capacity) => (bool)decide.Invoke(null, [vec, capacity, true, zonesKind])!;
+    bool Decide(nuint vec, ulong capacity) => (bool)decide.Invoke(null, [vec, capacity, zonesKind])!;
     // a base system's zone list (16 inline boxes at +0x30, no allocator) that the mod takes over
     nuint System()
     {
@@ -503,4 +455,182 @@ finally
     }
 }
 
+// 0.4.4 (Katzen_Opa's report): the two paths of the report run to the end, and each failure is listed.
+var failures = new List<string>();
+void RunPath(string name, Action body)
+{
+    try { body(); }
+    catch (Exception e) { failures.Add($"{name}: {(e is TargetInvocationException { InnerException: { } inner } ? inner.Message : e.Message)}"); }
+}
+
+// Both crashes: a player's game keeps the Flame Altars of each base for its base window in a list with room for 32 and
+// no allocator (client 0x31a318 fills it, 0x31cf20 empties it). The 33rd altar in one base makes the game grow it
+// without may-fail, and the game stops ("No allocator set in BaseDynamicArray"): crash 2, the game's own 16 bases when
+// one of them holds 33 altars. 0.4.3's merge gave that list storage of its own instead, and the game's copies of a
+// base's window info (0xd65150, 0xd65f00, 0xd3e8e0) free their copy through the list's allocator, null, once it is
+// past 32: crash 1, a merged world's 33rd altar zone. 0.4.4's guard leaves the 33rd altar out of the window, on every
+// player's game.
+RunPath("the base window guard", () =>
+{
+    var asm = modType.Assembly;
+    var guard = asm.GetType("MoreFlameAltars.BaseUiGuard")!;
+    var merge = asm.GetType("MoreFlameAltars.BaseMergeHook")!;
+    var fill = guard.GetMethod("Fill", statics)!;
+    Check(fill.ReturnType == typeof(void) && fill.GetParameters() is [{ ParameterType: { IsByRef: true } t }] && t.GetElementType() == typeof(Registers),
+        "the guard is a mid-hook handler (ref Registers)");
+    var skipped = guard.GetProperty("Skipped", BindingFlags.Static | BindingFlags.Public)!;
+    // 0.4.3's takeover of these lists, while the mod still has one: its resize hook decides, as on a merged player's game
+    var uiZones = merge.GetField("UiZones", statics)?.GetValue(null);
+    var decide = merge.GetMethod("Decide", statics);
+    var setEnabled = merge.GetMethod("SetEnabled", BindingFlags.Static | BindingFlags.Public)!;
+    var readWord = merge.GetField("ReadWord", statics);
+    var oldRead = readWord?.GetValue(null);
+    // the game's UI state: its array of base window infos at +0x44b810 (ptr, count, capacity 32, grow, allocator, then
+    // the 32 objects of 0xbc8 bytes), each object's altar list at +0x28 (ptr, count, capacity, grow, allocator, 32 inline)
+    const int array = 0x44b810, obj = 0xbc8, slots = 32;
+    const int size = array + 0x28 + slots * obj;
+    var state = (nuint)Marshal.AllocHGlobal(size);
+    var storage = state + array + 0x28;
+    void Put(nuint at, ulong v) => Marshal.WriteInt64((nint)at, (long)v);
+    ulong Get(nuint at) => (ulong)Marshal.ReadInt64((nint)at);
+    nuint Altars(int b) => storage + (nuint)(b * obj) + 0x28;
+    readWord?.SetValue(null, new Func<nuint, ulong?>(a => a >= state && a + 8 <= state + size ? Get(a) : null));
+    void World(int bases, ulong allocator = 0)
+    {
+        Marshal.Copy(new byte[size - array], 0, (nint)(state + array), size - array);
+        Put(state + array, (ulong)storage);
+        Put(state + array + 8, (ulong)bases);
+        Put(state + array + 0x10, slots);
+        for (var b = 0; b < slots; b++)
+        {
+            var list = Altars(b);
+            Put(list, (ulong)(list + 0x28));
+            Put(list + 0x10, 32);
+            Put(list + 0x18, 1);
+            Put(list + 0x20, allocator);
+        }
+    }
+    // one altar of the game's fill: the guard at its base check, the game's own check, then the game's push, which asks
+    // the list's resize function for room without may-fail (client 0x31a368) when the list is full
+    bool Altar(int b)
+    {
+        object?[] args = [new Registers { R13 = state, R15 = (nuint)b }];
+        fill.Invoke(null, args);
+        var r15 = ((Registers)args[0]!).R15;
+        if ((ulong)r15 >= Get(state + array + 8)) return false;
+        Check(r15 == (nuint)b, "the guard changes the base index of a skipped altar only");
+        var list = Altars(b);
+        var n = Get(list + 8);
+        if (n + 1 > Get(list + 0x10))
+        {
+            var mod = uiZones is not null && decide is not null && (bool)decide.Invoke(null, [list, n + 1, false, uiZones])!;
+            if (!mod && (Get(list + 0x20) & ~1UL) == 0)
+                throw new Exception($"the game stops: no allocator for base {b}'s altar {n + 1} (\"No allocator set in BaseDynamicArray\", crash 2)");
+            if (!mod) Put(list + 0x10, n + 1);  // the game's own allocator grows it
+        }
+        Put(list + 8, n + 1);
+        return true;
+    }
+    // the game's copy of a base's window info (0xd65150): the copy takes the list's allocator and capacity, and past 32 it
+    // is freed through that allocator (0x89c600 reads the allocator's first word)
+    void Copy(int b)
+    {
+        var list = Altars(b);
+        if (Get(list + 0x10) > 32 && (Get(list + 0x20) & ~1UL) == 0)
+            throw new Exception($"the game frees its copy of base {b}'s window info through a null allocator (crash 1)");
+    }
+    try
+    {
+        setEnabled.Invoke(null, [true]);  // a player's game that follows a merged server
+        var before = (long)skipped.GetValue(null)!;
+        World(1);
+        var listed = Enumerable.Range(0, 33).Count(_ => Altar(0));
+        Copy(0);
+        Check(listed == 32 && Get(Altars(0) + 8) == 32 && Get(Altars(0) + 0x10) == 32 && Get(Altars(0)) == (ulong)(Altars(0) + 0x28),
+            "a merged world's 33 altar zones in base 0: the window lists 32 and the list keeps the game's own room and storage");
+        Check((long)skipped.GetValue(null)! == before + 1, "the guard counts the altar it left out");
+        setEnabled.Invoke(null, [false]);
+        World(16);
+        Check(Enumerable.Range(0, 40).Count(_ => Altar(3)) == 32, "the game's own 16 bases, 40 altars in base 3's zones: 32 listed, the game does not stop");
+        Copy(3);
+        Check(Enumerable.Range(0, 20).All(_ => Altar(5)) && Get(Altars(5) + 8) == 20, "a base with room keeps every altar in its window");
+        World(2, allocator: 0x5001);
+        Check(Enumerable.Range(0, 40).All(_ => Altar(1)), "a list with an allocator of the game's (another game build) is the game's own");
+        World(2);
+        object?[] args = [new Registers { R13 = state, R15 = 7 }];
+        fill.Invoke(null, args);
+        Check(((Registers)args[0]!).R15 == 7, "a base past the window's count is left to the game's own check");
+        var wants = modType.GetMethod("WantsBaseUiGuard", statics)!;
+        Check((bool)wants.Invoke(null, [ModSide.Client])! && !(bool)wants.Invoke(null, [ModSide.Server])!,
+            "every player's game installs the guard, whatever its own settings; a dedicated server has no base window");
+    }
+    finally
+    {
+        if (uiZones is not null && decide is not null)
+            for (var b = 0; b < slots; b++) decide.Invoke(null, [Altars(b), 0UL, false, uiZones]);  // the game's resize to 0
+        setEnabled.Invoke(null, [false]);
+        readWord?.SetValue(null, oldRead);
+        Marshal.FreeHGlobal((nint)state);
+    }
+});
+
+// Switching beyondSixteen or mergeBases off while a merge is in effect would split the merged base into the game's 16
+// bases while the world runs: refused in the window, /altars set and the config (set back), with the way out.
+RunPath("switching the merge off while it is in effect", () =>
+{
+    var refusal = modType.GetMethod("MergeOffRefusal", statics)!;
+    string? Refused(int[] next, int zones) => (string?)refusal.Invoke(null, [next, zones]);
+    Check(Refused([16, 10, 0, 0, 0, 1, 100], 33) is { } off && off.Contains("beyondSixteen stays on") && off.Contains("33 altar zones") &&
+          off.Contains("16 altar zones or fewer") && off.Contains("kiln/config/more-flame-altars.json"),
+        "beyondSixteen off while 33 altar zones are one base: refused, with the reason and the way out");
+    Check(Refused([50, 10, 0, 0, 1, 0, 100], 33) is { } m && m.Contains("mergeBases stays on"), "mergeBases off while merged: refused");
+    Check(Refused([16, 10, 0, 0, 1, 1, 100], 33) is null, "fewer altars with both switches on: allowed (only the limit changes)");
+    Check(Refused([16, 10, 0, 0, 0, 0, 100], 0) is null, "both off while no base is merged (16 altar zones or fewer): allowed");
+    var tmp = Path.Combine(Path.GetTempPath(), "mfa-offline-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(tmp);
+    var configDir = typeof(Config).Assembly.GetType("Kiln.KilnPaths")!.GetProperty("Config", BindingFlags.Public | BindingFlags.Static)!;
+    var previousDir = configDir.GetValue(null);
+    configDir.SetValue(null, tmp);
+    var mergedNow = modType.GetField("MergedZonesNow", statics)!;
+    var oldMerged = mergedNow.GetValue(null);
+    try
+    {
+        var cfg = Config.Register<ModSettings>(name: "merge-off");
+        var mod = OfflineMod();
+        modType.GetField("_cfg", instance)!.SetValue(mod, cfg);
+        modType.GetField("ServerSide", statics)!.SetValue(null, (Func<bool>)(() => true));
+        Check(cfg.TrySet("altars", 50, out _) && cfg.TrySet("extraAltars", 10, out _) && cfg.TrySet("beyondSixteen", true, out _),
+            "Katzen_Opa's settings: altars 50, extraAltars 10, beyondSixteen and mergeBases on");
+        modType.GetField("_observedSettings", instance)!.SetValue(mod, (int[])modType.GetMethod("Saved", statics)!.Invoke(null, [cfg])!);
+        mergedNow.SetValue(null, (Func<int>)(() => 33));
+        (bool Ok, string Text) Save(int[] values) => ((bool, string))Call(mod, "SaveSettings", values)!;
+        var file = File.ReadAllText(cfg.FilePath);
+        var (ok, text) = Save([16, 10, 0, 0, 0, 1, 100]);
+        Check(!ok && text.Contains("beyondSixteen stays on") && File.ReadAllText(cfg.FilePath) == file,
+            "the window: switching beyondSixteen off while merged is refused and nothing is saved");
+        Check(Save([16, 10, 0, 0, 1, 1, 100]).Ok, "the window: lowering the altar settings with both switches on is saved");
+        Check(cfg.TrySet("beyondSixteen", false, out _), "the file now says beyondSixteen off (Kiln's menu, or an edit while the server runs)");
+        var answer = (string)Call(mod, "ApplyNow")!;
+        Check(Convert.ToBoolean(cfg.Entries.First(e => e.Path == "beyondSixteen").FileValue) && answer.Contains("beyondSixteen stays on"),
+            "a config change that switches the merge off while it is in effect is set back, with the reason");
+        mergedNow.SetValue(null, (Func<int>)(() => 0));
+        Check(Save([16, 10, 0, 0, 0, 1, 100]).Ok && !Convert.ToBoolean(cfg.Entries.First(e => e.Path == "beyondSixteen").FileValue),
+            "with no base merged, switching beyondSixteen off is saved");
+    }
+    finally
+    {
+        mergedNow.SetValue(null, oldMerged);
+        typeof(Config).GetMethod("Reset", statics)!.Invoke(null, null);
+        configDir.SetValue(null, previousDir);
+        Directory.Delete(tmp, recursive: true);
+    }
+});
+
+if (failures.Count > 0)
+{
+    foreach (var f in failures) Console.WriteLine("FAILED " + f);
+    Console.WriteLine($"{checks} checks passed; {failures.Count} path(s) failed.");
+    return 1;
+}
 Console.WriteLine($"{checks} offline regression checks passed.");
+return 0;

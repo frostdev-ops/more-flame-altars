@@ -15,8 +15,10 @@
 //     registers a detour's handler overwrites (ContainsEntry below; until 0.4.2, in a world of 2 to 16 bases, this cost
 //     every base but the game's base 0 its Magic chests); for a merged base 0 it answers from the zone list, which holds
 //     every zone the game's own answer would look at;
-//   - on a client, the per-base UI info's lists (room for 32 and 64, no allocator) get storage of our own too, and so
-//     do copies the game makes of them; no other list of the game that those two resize functions serve does.
+//   - nothing of a player's base menus: from 0.3.0 to 0.4.3 their lists (room for 32 altars and 64 zone indices per
+//     base, no allocator) got storage of the mod's own too, and the game frees its copies of them through their
+//     allocator, null, past 32 (a merged world's 33rd altar zone crashed the game; 0.4.4). Their room for 32 altars
+//     per base is BaseUiGuard's now, on every player's game; the index lists never need more than their 64.
 // What it costs: with more than 16 zones there is one base, so the base list shows one base, every base chest is shared by
 // all altars, and the bases' comfort, beds and the rest are one base's. Nothing is checked in a real game yet.
 using System.Collections.Concurrent;
@@ -37,26 +39,17 @@ internal static unsafe class BaseMergeHook
     private const int ZoneVersion = 0x20;  // the world zone version the base system last rebuilt from (u32)
     private const ulong MaxZones = 4096;  // the world list holds at most 255; anything above is not a zone count
 
-    /// <summary>A kind of list whose resize function the mod hooks. <paramref name="UiLists"/>: for the client's two
-    /// resize functions, where their lists sit in an object of the per-base UI info (empty for the zone list).</summary>
-    internal sealed record VecKind(int ElementSize, int InlineOffset, ulong InlineCapacity, int[] UiLists);
+    /// <summary>A kind of list whose resize function the mod hooks: the base system's zone list.</summary>
+    internal sealed record VecKind(int ElementSize, int InlineOffset, ulong InlineCapacity);
 
     /// <summary>Storage of ours has room for at least this many elements: the world holds at most 255 zones, so a list
     /// grows once and a reader that saw the old pointer never meets a count past its storage.</summary>
     private const ulong MinOwned = 256;
 
-    internal static readonly VecKind BaseZones = new(ZoneSize, 0x30, 16, []);
-    // The client's two resize functions (0x300e70 for 0x48-byte elements, 0x300ca0 for 4-byte ones, the inline room fixed
-    // in their code) serve many lists of the game besides the per-base UI info. The per-base UI info (client build
-    // 26430625): an array with room for 32 objects of 0xbc8 bytes, stored right behind its header (ptr, count, capacity
-    // 32, grow, allocator 0, storage at +0x28; set up by 0x836640, rebuilt by 0x31cf20), each object holding a base's
-    // zone records at +0x28 and its two index lists at +0x958 and +0xa88, none with an allocator.
-    internal static readonly VecKind UiZones = new(0x48, 0x28, 32, [0x28]);              // client: a base's zone records
-    internal static readonly VecKind UiZoneIndex = new(4, 0x28, 64, [0x958, 0xa88]);   // client: a base's zone indices
-    private const int UiObject = 0xbc8, UiSlots = 32, UiArrayStorage = 0x28;
+    internal static readonly VecKind BaseZones = new(ZoneSize, 0x30, 16);
 
-    /// <summary>A guarded read of 8 bytes (null where nothing can be read): the per-base UI info check reads around a
-    /// list the game hands the resize function. Kiln's Memory.TryRead in the game; the offline checks set their own.</summary>
+    /// <summary>A guarded read of 8 bytes (null where nothing can be read), for the unload's look at lists that may be
+    /// gone. Kiln's Memory.TryRead in the game; the offline checks set their own.</summary>
     internal static Func<nuint, ulong?> ReadWord = a =>
     {
         try { return Memory.TryRead<ulong>(a, out var v) ? v : null; }
@@ -75,7 +68,7 @@ internal static unsafe class BaseMergeHook
     private static readonly ConcurrentDictionary<nuint, byte> _zoneLists = new();  // base systems' zone lists seen
     private static readonly ConcurrentDictionary<nuint, byte> _merged = new();     // base systems merged into one base now
     private static volatile bool _enabled;
-    private static long _rebuilds, _merges, _skippedBases, _queryHits, _staleLists;
+    private static long _rebuilds, _merges, _skippedBases, _queryHits, _staleLists, _mergedZones;
 
     /// <summary>The game's functions that get a detour (a managed handler that calls the original).</summary>
     internal static readonly string[] Detoured = ["BasesRebuild", "BasesAdd", "BasesRegion", "BasesPoint", "BasesWater"];
@@ -93,6 +86,8 @@ internal static unsafe class BaseMergeHook
     /// <summary>Lists of ours found replaced by another list at the same address (see <see cref="Owns"/>).</summary>
     public static long StaleLists => Interlocked.Read(ref _staleLists);
     public static int MergedNow => _merged.Count;
+    /// <summary>The altar zones of the last merge (with <see cref="MergedNow"/> above 0: the zones one base holds now).</summary>
+    public static int MergedZones => (int)Interlocked.Read(ref _mergedZones);
     /// <summary>The base system of the last rebuild (for the lab check, which rebuilds it from a made-up world).</summary>
     internal static nuint LastSystem;
 
@@ -132,15 +127,6 @@ internal static unsafe class BaseMergeHook
                 (at["BasesRebuild"], Rebuild), (at["BasesAdd"], AddBase),
                 (at["BasesRegion"], Region), (at["BasesPoint"], Point), (at["BasesWater"], Water),
             };
-            if (Mods.Side == ModSide.Client)
-            {
-                // the client's per-base UI info: an array of objects, each with a list of 32 zone records and two of 64 indices
-                const string ui = "4C 8D 0D {zones:rel32} 49 8B D7 4C 8D 05 {index:rel32} 48 89 69 F8 33 C0 48 89 29 48 89 41 08 " +
-                                  "48 8D 41 38 48 89 41 10 48 8D 81 68 09 00 00 48 89 81 40 09 00 00";
-                var match = Symbols.Find(ui);
-                targets.Add((ResizeBehind((nuint)Symbols.Hole(ui, match, "zones")), c => Resize(c, UiZones)));
-                targets.Add((ResizeBehind((nuint)Symbols.Hole(ui, match, "index")), c => Resize(c, UiZoneIndex)));
-            }
             foreach (var (target, handler) in targets) _hooks.Add(Hooks.Detour(target, handler));
             _hooks.Add(Hooks.Mid(at[AtEntry], ContainsEntry));
             return true;
@@ -195,16 +181,13 @@ internal static unsafe class BaseMergeHook
 
     // ---- the lists' resize function: resize(vector, capacity, mayFail) -> bool
 
-    private static nuint Resize(HookCall call, VecKind kind) =>
-        Decide(call[0], (ulong)call[1], (byte)call[2] != 0, kind) ? 1 : call.CallOriginal();
+    private static nuint Resize(HookCall call, VecKind kind) => Decide(call[0], (ulong)call[1], kind) ? 1 : call.CallOriginal();
 
     /// <summary>The resize of <paramref name="vec"/> to <paramref name="capacity"/>: true when the mod did it (the game's
     /// function then does not run), false for the game's own function. A list past its inline room without an allocator
-    /// gets storage of ours only when it is one of the lists the mod is for: a base system's zone list, a list of the
-    /// per-base UI info, or a list the game must grow and cannot (<paramref name="mayFail"/> false: the game's function
-    /// would stop the game, which only a copy of one of our lists asks for, e.g. client 0xb17fb0). Every other list the
-    /// game lets fail (mayFail) keeps the game's own answer: the game caps it at its inline room on purpose.</summary>
-    internal static bool Decide(nuint vec, ulong capacity, bool mayFail, VecKind kind)
+    /// gets storage of ours only when it is a base system's zone list (seen by the rebuild); every other list that resize
+    /// function serves keeps the game's own answer.</summary>
+    internal static bool Decide(nuint vec, ulong capacity, VecKind kind)
     {
         // capacity 0 on a base system's zone list: its destructor (server 0x207930 / 0x207ad0): forget the system
         if (capacity == 0 && _zoneLists.TryRemove(vec, out _)) _merged.TryRemove(vec - ZoneList, out _);
@@ -217,29 +200,9 @@ internal static unsafe class BaseMergeHook
         }
         if (!_enabled || capacity <= kind.InlineCapacity || capacity > MaxZones * 4) return false;
         if ((*(ulong*)(vec + VecAllocator) & ~1UL) != 0) return false;  // the game has an allocator for it
-        var ours = kind.UiLists.Length == 0 ? _zoneLists.ContainsKey(vec) : !mayFail || InUiInfo(vec, kind);
-        if (!ours) return false;
+        if (!_zoneLists.ContainsKey(vec)) return false;
         Take(vec, kind, capacity);
         return true;
-    }
-
-    /// <summary>Whether <paramref name="vec"/> is one of <paramref name="kind"/>'s lists in an object of the client's
-    /// per-base UI info: some object i (below the array's count) of an array whose header points at its own storage
-    /// (+0x28) and has room for 32 holds the list at one of the kind's offsets. Reads are guarded (the candidates lie
-    /// up to 100 KB below the list).</summary>
-    internal static bool InUiInfo(nuint vec, VecKind kind)
-    {
-        foreach (var at in kind.UiLists)
-        {
-            for (var i = 0; i < UiSlots; i++)
-            {
-                var storage = vec - (nuint)at - (nuint)(i * UiObject);
-                var header = storage - UiArrayStorage;
-                if (ReadWord(header + VecPtr) != (ulong)storage || ReadWord(header + VecCapacity) != (ulong)UiSlots) continue;
-                if (ReadWord(header + VecCount) is { } count && (ulong)i < count) return true;
-            }
-        }
-        return false;
     }
 
     /// <summary>Whether the list at <paramref name="vec"/> is one of ours: it still points at our storage with our
@@ -361,6 +324,7 @@ internal static unsafe class BaseMergeHook
         *(uint*)(pb + Records + RecordMask) = count >= 32 ? uint.MaxValue : (1u << (int)count) - 1;
         Thread.MemoryBarrier();
         *(uint*)(pb + BaseCount) = 1;
+        Interlocked.Exchange(ref _mergedZones, (long)Math.Min(count, MaxZones));
         _merged.TryAdd(pb, 0);
         Interlocked.Increment(ref _merges);
     }

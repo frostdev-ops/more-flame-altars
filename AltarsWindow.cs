@@ -220,6 +220,7 @@ public sealed partial class MoreFlameAltarsMod
                       "at every altar, but the journal lists one base and every base chest is shared by all altars."
                     : "The game's 16 bases stay. Altars 17 and up only let you build: no comfort, no crafting from base chests, " +
                       "no survivor beds, no animals, no journal entry, and which altars those are can change after a reload.");
+                ui.TextDisabled("While more than 16 altar zones are merged, the server keeps both switches on (see the note above).");
             }
             else ui.TextDisabled("Off: the game's own limit of 16 altars.");
 

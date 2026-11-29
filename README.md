@@ -5,7 +5,7 @@
 More Flame Altars (bases) for your world, from the first Flame level on. Optionally more water sources, and bigger
 build areas around every altar.
 
-> **Which version?** This README describes 0.4.3, which needs Kiln 0.2.0-dev.29.18 or later. On Kiln 0.2.0-dev.28 to
+> **Which version?** This README describes 0.4.4, which needs Kiln 0.2.0-dev.29.18 or later. On Kiln 0.2.0-dev.28 to
 > 0.2.0-dev.29.17, use **0.3.0** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
 > [0.1.0, for Kiln 0.2.0-dev.27](#010-for-kiln-020-dev27)).
@@ -118,17 +118,44 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
   altars are placed or taken away. A merged world (more than 16 zones, one base) kept its chests. One of the mod's
   hooks on the game's base checks changed values the game keeps in registers around that check; 0.4.3 hooks it so
   that it leaves them alone.
+  **Fixed in 0.4.4:** a player's game crashed once one base held more than 32 Flame Altars. A player's game keeps the
+  altars of each base for its base menus in a list with room for 32, and the game stops when a 33rd is added. In a
+  merged world every altar is in that one base, so the game crashed at the 33rd altar zone (from 0.3.0 the mod gave
+  that list room of its own, and the game's copies of the list then crashed it). With the game's own 16 bases
+  (`beyondSixteen` or `mergeBases` off) it crashed on joining a world where more than 32 altars stand in the zones of
+  one base, as when altars were placed inside each other's zones. 0.4.4 leaves the 33rd altar and up out of that
+  base's menu list, on every player's game whatever its own settings; the menus then list 32 of the base's altars and
+  nothing else changes (comfort, base chests and beds come from the game's base system, not from that list). Every
+  player needs 0.4.4. Thanks to Katzen_Opa for the report.
 - **`mergeBases` off:** the game's 16 bases stay. Altars 17 and up let you build, but they are not bases: no comfort, no
   crafting from base chests, no survivor beds, no animals, no journal entry; which altars those are follows the order
   the game lists them in, which can change after a reload.
+
+### More than 16 altar zones: what to do
+
+- **Update the server and every player to 0.4.4.** A player still on 0.4.3 or older crashes as soon as one base holds
+  more than 32 Flame Altars: in a merged world, more than 32 altar zones.
+- **Switching off while merged is refused.** While more than 16 altar zones are one merged base, `beyondSixteen` and
+  `mergeBases` cannot be switched off while the world runs: `/altars`, `/altars set` and the console refuse it with
+  the reason, and a change in Kiln's settings menu or in the file is set back. Switching off would split the merged
+  base into the game's 16 bases at once, and the altars past those 16 would lose comfort, base chests and survivor
+  beds. To go back to separate bases, remove Flame Altars until 16 altar zones or fewer are left (the merge then ends
+  by itself) and switch them off. Or stop the server (or close the world you host), set them off in
+  `kiln/config/more-flame-altars.json` and start again: the game then makes its own 16 bases from the altar zones,
+  and the altars past them are build-only. The `/altars` window says which case your world is in.
+- **A player's own settings:** a game that joins a server follows the server's altar limit and merge, so its altar
+  settings do not have to match. `waterSources` and `buildArea` are read from each game's own settings at its start;
+  keep those the same as the server's (Kiln menu > Mods > More Flame Altars > Config, then restart the game). The join
+  warning "boot content ... differs" means the two settings files differ.
 
 Known risks, plainly:
 
 - Nobody has tested more than 16 altars with this mod in a real game yet (see What is checked). The merge changes the
   game's base system in memory on the server and on every player's game; a mistake there can crash the game.
-- Other mods' "unlimited altars" switches are reported to crash the game past about 36 altars. The cause was never
-  pinned down. Static reading found no overflow in the game's zone code up to 255 zones, and the parts that iterate
-  altar entities (spawn points, map markers, fast travel) were not checked.
+- Other mods' "unlimited altars" switches are reported to crash the game past about 36 altars. A likely cause is the
+  base menus' room for 32 altars per base (fixed for this mod in 0.4.4). Static reading found no overflow in the game's
+  zone code up to 255 zones; the parts that iterate altar entities (spawn points, map markers, fast travel) were not
+  checked.
 - The game's zone list sent to players is a single network message; past about 43 zones the server logs that it is
   big, and past the session's message limit (unknown) a player may miss zone updates.
 - A player's game draws at most 32 zone borders at once; past 32 in view some borders are not drawn.
@@ -163,6 +190,19 @@ rewrite the game's files or your save: remove the mod and the next start has the
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.4.4, statically and offline only (no lab, no real game). Statically, on the client exe (build 26430625): the
+base menu fill (0x31a240) puts every altar in the base the game's base query answers for its position, into a list
+with room for 32 and no allocator, and grows it without may-fail, so the game's list code stops the game ("No
+allocator set in BaseDynamicArray", 0x300ffa) at the 33rd; the game's copies of a base's menu info (0xd65150,
+0xd65f00, 0xd3e8e0) free their copy through the list's allocator once it is past 32, which was null with 0.4.3's
+storage (0x89c600 reads it: the first crash). The game's base system itself stays at 16 zones with any number of
+altar zones (its zone fill, 0x971a60, stops at the list's room). Offline (`tests/Offline`, 4080 checks, red on 0.4.3's
+code first): the guard leaves the 33rd altar out of a merged world's base 0 and out of one of the game's 16 bases,
+keeps the list on the game's own room and storage so the game's copy never frees through a null allocator, leaves
+bases with room and lists with an allocator alone, and is installed on every player's game whatever its settings;
+switching `beyondSixteen` or `mergeBases` off while 33 zones are merged is refused in the window and set back when it
+comes from the file, and allowed when nothing is merged.
 
 0.4.3, on lab servers (server build 26430253, no player) with Wittie2m's settings (`altars` 16, `extraAltars` 16,
 `beyondSixteen` and `mergeBases` on, `buildArea` 146), by `tests/LabTest/MagicChestTests.cs`: on Kiln
@@ -254,6 +294,9 @@ too (then capped at 32), and the `/altars` window.
 
 **Not checked yet:**
 
+- the 0.4.4 guard in a player's game (offline and static only): a merged world past 32 altar zones, and a world of
+  the game's 16 bases where one base holds more than 32 altars;
+
 - the 0.4.3 fix in a player's game: the sorter ("no receiving chests in range") and stations taking from Magic chests
   outside base 0, on a world hosted from the game and when joined to a dedicated server. The client exe runs the same
   code (read statically; nothing of it was run), and a player's game files the chests for its own view too, so a player
@@ -271,6 +314,15 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.4.4**: no more game crash when one base holds more than 32 Flame Altars. A player's game keeps each base's
+  altars for its base menus in a list with room for 32 and stops when a 33rd is added: a merged world crashed every
+  player's game at its 33rd altar zone (0.3.0 to 0.4.3 gave that list room of the mod's own, and the game's copies of
+  it then crashed), and a world of the game's own 16 bases crashed it on joining when more than 32 altars stand in
+  one base's zones. 0.4.4 lists the first 32 altars of such a base on every player's game, whatever its settings, and
+  no longer touches the game's base menu lists otherwise. While more than 16 altar zones are merged, switching
+  `beyondSixteen` or `mergeBases` off is refused while the world runs (the window, `/altars set`, the console) and set
+  back when it comes from Kiln's menu or the file; stopping the server and changing the file still works. The window
+  says what to do. Update the server and every player. Thanks to Katzen_Opa for the report.
 - **0.4.3**: Magic chests are base storage again in every altar's area with `beyondSixteen` and `mergeBases` on.
   Since 0.3.0 the mod's hook on one of the game's base checks broke the game's own sorting of chests into bases: in a
   world of 2 to 16 bases only the game's base 0 kept its Magic chests (and wells) as base storage, so everywhere else

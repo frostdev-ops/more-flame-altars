@@ -120,6 +120,11 @@ public sealed partial class MoreFlameAltarsMod
             c.Fail(validation);
             return "";
         }
+        if (MergeOffRefusal(values, MergedZonesNow()) is { } refused)
+        {
+            c.Fail(refused);
+            return "";
+        }
         bool set;
         string error;
         _saving = true;
@@ -171,6 +176,27 @@ public sealed partial class MoreFlameAltarsMod
         ? "The new numbers apply when the host starts the game again."
         : "The new numbers apply when the server starts again.";
 
+    private const int NoteRoom = 1000;  // AltarsState.Note: the window's decoder takes at most 1024
+
+    /// <summary>What the window says about the bases of a world with more than 16 altar zones: merged now (the two
+    /// switches stay on), or the game's own 16 bases with altars past them. Empty below that.</summary>
+    internal static string BasesNote(int mergedZones, int altars, bool mergeOn)
+    {
+        const string everyone = " Every player needs More Flame Altars 0.4.4 or later: older ones crash when a base holds more than 32 altars.";
+        if (mergedZones > AltarCap)
+            return $"The bases are merged: {mergedZones} altar zones are one base, so beyondSixteen and mergeBases stay on while the world " +
+                   "runs. To go back to separate bases, remove altars until 16 zones or fewer are left, or set the two off in " +
+                   "kiln/config/more-flame-altars.json while the server is stopped." + everyone;
+        if (altars > AltarCap)
+            return $"This world has {altars} Flame Altars: without the merge the game keeps 16 of their zones as bases and the altars " +
+                   "past them are build-only. " +
+                   (mergeOn ? "beyondSixteen and mergeBases are on, but no base is merged now (an abandoned altar has no zone; if the merge could " +
+                              "not be switched on, the server log says why)."
+                            : "Switch beyondSixteen and mergeBases on to make them one base.") +
+                   everyone;
+        return "";
+    }
+
     /// <summary>The window's state for <paramref name="player"/> (tick thread).</summary>
     private AltarsState Snapshot(EntityId player, bool open)
     {
@@ -195,6 +221,9 @@ public sealed partial class MoreFlameAltarsMod
         if (!running.SequenceEqual(saved)) note = (note.Length > 0 ? note + " " : "") + "Saved settings differ from the running ones. " + AppliesWhen();
         if (BuildAreaWarning(Math.Max(running[SettingIndex.BuildArea], saved[SettingIndex.BuildArea])) is { Length: > 0 } warning)
             note += (note.Length > 0 ? "\n" : "") + warning;
+        if (BasesNote(MergedZonesNow(), flame?.Altars ?? -1, saved[SettingIndex.BeyondSixteen] != 0 && saved[SettingIndex.MergeBases] != 0) is { Length: > 0 } bases)
+            note += (note.Length > 0 ? "\n" : "") + bases;
+        if (note.Length > NoteRoom) note = note[..(NoteRoom - 3)] + "...";
         return new AltarsState(open, Permissions.Has(player, ManageNode), Hosted, active, note,
             flame?.Level ?? -1, max, flame?.Altars ?? -1,
             allowed is null ? -1 : hooked ? AltarLimitHook.Answer((uint)flame!.Level, allowed.Altars) : Math.Min(allowed.Altars, AltarCap),
@@ -317,6 +346,7 @@ public sealed partial class MoreFlameAltarsMod
     private (bool Ok, string Text) SaveSettings(int[] values)
     {
         if (!SettingIndex.Validate(values, out var validation)) return (false, validation);
+        if (MergeOffRefusal(values, MergedZonesNow()) is { } refused) return (false, refused);
         var cfg = Cfg();
         var paths = SettingIndex.Paths;
         var errors = new List<string>();

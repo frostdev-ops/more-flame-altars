@@ -22,14 +22,16 @@ public sealed class Settings
     [Comment("EXPERIMENTAL, may crash your game. Allow more than 16 Flame Altars (up to 128). The game is built for 16 " +
              "bases; past 16 it was never tested by its makers, and reports say other mods' 'unlimited altars' crash it " +
              "past about 36. With mergeBases off, altars 17 and up only let you build (no comfort, base chests, survivor " +
-             "beds, animals, journal entry). Every player needs the mod. Your world, your call."),
+             "beds, animals, journal entry). Every player needs the mod. Your world, your call. While more than 16 altar " +
+             "zones are merged into one base, it cannot be switched off while the world runs."),
      RequiresRestart]
     public bool BeyondSixteen { get; set; }
 
     [Comment("EXPERIMENTAL, with beyondSixteen. When the world has more than 16 altar zones, the mod makes all altars " +
              "ONE base (XHL's technique), so altars past 16 get comfort, base chests and the rest too. The price: one " +
              "base in the journal, every base chest shared by all altars, one base's comfort and beds. Off: the game's 16 " +
-             "bases, altars past 16 build-only. Not tested in a real game yet."),
+             "bases, altars past 16 build-only. While more than 16 altar zones are merged, it cannot be switched off " +
+             "while the world runs. Not tested in a real game yet."),
      RequiresRestart]
     public bool MergeBases { get; set; } = true;
 
@@ -114,6 +116,15 @@ public sealed partial class MoreFlameAltarsMod : Mod
         _observedSettings = Saved(Cfg());
         Context.Tick.Pre += CheckSettings;
         if (Ui.Available) OpenWindow();
+        if (WantsBaseUiGuard(Mods.Side))
+        {
+            if (BaseUiGuard.Install(out var guard))
+                Log.Info("More Flame Altars: the game's base menus list at most 32 Flame Altars per base, their own room, so a base " +
+                         "with more no longer stops this game");
+            else
+                Log.Warn($"More Flame Altars: the guard for bases with more than 32 Flame Altars could not be installed ({guard}): " +
+                         "this game can crash in a world where one base holds more");
+        }
         if (Cfg().Value.BeyondSixteen)
         {
             if (AltarLimitHook.Install(HookRules(), out var why))
@@ -157,6 +168,12 @@ public sealed partial class MoreFlameAltarsMod : Mod
     // second (a server, or a game that hosts; a joined game follows its server).
     private void CheckSettings(in TickInfo tick)
     {
+        if (!_guardWarned && BaseUiGuard.Skipped > 0)
+        {
+            _guardWarned = true;
+            Log.Warn("More Flame Altars: a base of this world holds more Flame Altars than the game's base menus have room for (32): " +
+                     "they list 32 of them");
+        }
         var now = Environment.TickCount64;
         if (_saving || now < _nextSettingsCheck || !IsServerSide) return;
         _nextSettingsCheck = now + 1000;
@@ -170,10 +187,29 @@ public sealed partial class MoreFlameAltarsMod : Mod
     private static bool IsServerSide => ServerSide();
     private static Func<bool> ServerSide = () => Client.IsDedicatedServer || Client.IsHosting;  // the offline checks set it
 
+    private bool _guardWarned;
+
     private string ApplyNow()
     {
+        // a change made elsewhere (Kiln's settings menu, the file while the server runs) that would end a merge in effect:
+        // the switches are set back and the merge stays (the window and /altars set refuse before they write)
+        var refused = IsServerSide && MergeOffRefusal(Saved(Cfg()), MergedZonesNow()) is { } refusal ? refusal : null;
+        if (refused is not null)
+        {
+            var back = true;
+            _saving = true;
+            try
+            {
+                foreach (var i in new[] { SettingIndex.BeyondSixteen, SettingIndex.MergeBases })
+                    if (Saved(Cfg())[i] == 0 && !Cfg().TrySet(SettingIndex.Paths[i], true, out _)) back = false;
+            }
+            finally { _saving = false; }
+            refused += back ? " The setting was set back to on. " : " Setting it back in the file failed; the merge stays until the next start. ";
+            Log.Warn("More Flame Altars: " + refused.Trim());
+        }
         _observedSettings = Saved(Cfg());
         var saved = SettingIndex.From(_observedSettings);
+        if (refused is not null) saved.BeyondSixteen = saved.MergeBases = true;
         WarnBuildAreaCap(saved.BuildArea);
         // kept up to date while this game is joined too, so hosting a world later merges by the settings as they are now
         _mergeWanted = saved.BeyondSixteen && saved.MergeBases && AltarLimitHook.Installed;
@@ -186,7 +222,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
         if (!AltarLimitHook.Installed && saved.BeyondSixteen && !AltarLimitHook.Install(HookRules(), out var why)) failed = why;
         var merge = ApplyMerge(saved.BeyondSixteen && saved.MergeBases && AltarLimitHook.Installed);
         if (!AltarLimitHook.Installed)
-            return (failed is null ? AppliesWhen() : $"Altars above 16 could not be switched on now ({failed}). {AppliesWhen()}") + merge;
+            return refused + (failed is null ? AppliesWhen() : $"Altars above 16 could not be switched on now ({failed}). {AppliesWhen()}") + merge;
         AltarLimitHook.SetRules(HookRules());
         var limits = LimitsMessage();
         var sent = limits.ByLevel.Length > 0 ? _ch?.SendToAll(limits) ?? 0 : 0;
@@ -195,7 +231,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
             Altars = saved.Altars, ExtraAltars = saved.ExtraAltars, BeyondSixteen = saved.BeyondSixteen, MergeBases = saved.MergeBases,
         };
         Log.Info($"More Flame Altars: the Flame Altar limit now: {Describe(altarsOnly)}" + (sent > 0 ? $"; sent to {sent} player(s)" : ""));
-        return "The Flame Altar limit applies now." + (waterLater ? " Water sources and the build area: " + AppliesWhen() : "") + merge;
+        return refused + "The Flame Altar limit applies now." + (waterLater ? " Water sources and the build area: " + AppliesWhen() : "") + merge;
     }
 
     /// <summary>Whether this server (or hosted world) merges bases past 16 zones: the saved settings' wish, set on the
@@ -221,6 +257,31 @@ public sealed partial class MoreFlameAltarsMod : Mod
     }
 
     public override void OnUnload() => BaseMergeHook.Release();
+
+    /// <summary>Whether this side installs <see cref="BaseUiGuard"/>: every player's game, whatever its own settings (the
+    /// server it joins decides how many altars a base holds, merged or not); a dedicated server has no base menus.</summary>
+    internal static bool WantsBaseUiGuard(ModSide side) => side == ModSide.Client;
+
+    /// <summary>The altar zones merged into one base on this side now, 0 when no base system is merged (the offline
+    /// checks set it).</summary>
+    private static Func<int> MergedZonesNow = () => BaseMergeHook.Enabled && BaseMergeHook.MergedNow > 0 ? BaseMergeHook.MergedZones : 0;
+
+    /// <summary>Why settings that switch beyondSixteen or mergeBases off are refused while <paramref name="mergedZones"/>
+    /// altar zones are one merged base, or null when they may be saved. Switching off would split the merged base into
+    /// the game's 16 bases while the world runs; at the next start the game makes its own 16 bases from scratch, the path
+    /// the lab checked, so the way out names that too.</summary>
+    internal static string? MergeOffRefusal(IReadOnlyList<int> next, int mergedZones)
+    {
+        if (mergedZones <= AltarCap) return null;
+        bool beyondOff = next[SettingIndex.BeyondSixteen] == 0, mergeOff = next[SettingIndex.MergeBases] == 0;
+        if (!beyondOff && !mergeOff) return null;
+        var what = beyondOff && mergeOff ? "beyondSixteen and mergeBases stay on" : beyondOff ? "beyondSixteen stays on" : "mergeBases stays on";
+        return $"{what}: this world's {mergedZones} altar zones are one merged base right now, and switching it off while the world " +
+               "runs would split them into the game's 16 bases at once (the altars past those 16 would lose comfort, base chests and " +
+               "survivor beds). To go back to separate bases: remove Flame Altars until 16 altar zones or fewer are left (the merge " +
+               "ends by itself), then switch it off. Or stop the server (or close the world you host), set it in " +
+               "kiln/config/more-flame-altars.json and start again: the game then makes its own 16 bases.";
+    }
 
     /// <summary>The boot patch for these settings, or null when they leave every number as the game has it.</summary>
     internal static ResourcePatchBlock? Patch(Settings s)
