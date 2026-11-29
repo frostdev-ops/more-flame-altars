@@ -200,12 +200,18 @@ with room for 32 and no allocator, and grows it without may-fail, so the game's 
 allocator set in BaseDynamicArray", 0x300ffa) at the 33rd; the game's copies of a base's menu info (0xd65150,
 0xd65f00, 0xd3e8e0) free their copy through the list's allocator once it is past 32, which was null with 0.4.3's
 storage (0x89c600 reads it: the first crash). The game's base system itself stays at 16 zones with any number of
-altar zones (its zone fill, 0x971a60, stops at the list's room). Offline (`tests/Offline`, 4080 checks, red on 0.4.3's
-code first): the guard leaves the 33rd altar out of a merged world's base 0 and out of one of the game's 16 bases,
-keeps the list on the game's own room and storage so the game's copy never frees through a null allocator, leaves
-bases with room and lists with an allocator alone, and is installed on every player's game whatever its settings;
-switching `beyondSixteen` or `mergeBases` off while 33 zones are merged is refused in the window and set back when it
-comes from the file, and allowed when nothing is merged.
+altar zones (its zone fill, 0x971a60, stops at the list's room). The review read the guard's site too: its pattern
+is found once in the client exe and nowhere in the server exe (build 26430253), no jump of the game lands in the bytes
+the hook replaces, the base index it changes is not read again on the path it sends the game to, and the menu info's
+two lists of 64 stay within their room with 128 altars (the zone index list is filled with may-fail, so the game
+itself stops at 64; the other is emptied for every altar and holds one entry per bit of a 64-bit mask). The game's
+copies of a base's menu info take the room of the list they copy, so with the guard they stay within 32.
+Offline (`tests/Offline`, 4089 checks, red on 0.4.3's code first): the guard leaves the 33rd altar out of a merged
+world's base 0 and out of one of the game's 16 bases, keeps the list on the game's own room and storage so the game's
+copy never frees through a null allocator, leaves bases with room and lists with an allocator alone, and is
+installed on every player's game whatever its settings; switching `beyondSixteen` or `mergeBases` off while 33 zones
+are merged is refused in the window and set back when it comes from the file (and, when the file cannot be written,
+both still count as on for the altar limit and the players' merge), and allowed when nothing is merged.
 
 0.4.3, on lab servers (server build 26430253, no player) with Wittie2m's settings (`altars` 16, `extraAltars` 16,
 `beyondSixteen` and `mergeBases` on, `buildArea` 146), by `tests/LabTest/MagicChestTests.cs`: on Kiln
