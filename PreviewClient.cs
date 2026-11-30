@@ -766,6 +766,10 @@ public sealed partial class MoreFlameAltarsMod
             return;
         }
         PlaceLog(no, $"{r.Request} submitted at {At(at)}, yaw {yaw * 180 / Math.PI:0} deg");
+        // a dispatched one still waiting for the zones (Kiln refuses a new place while one is queued or pressed) ends here
+        // with its own line: every attempt has an outcome in kiln.log
+        if (_pvPlacing is { } open)
+            PlaceLog(open.No, $"{open.Request}: no answer yet ({open.Last}) when place #{no} was sent; not followed further", warn: true);
         _pvPlacing = new PvPlacing { No = no, Request = r.Request, At = at, Since = now, Reach = reach, Aim = aim };
         Unpin(null);
     }
