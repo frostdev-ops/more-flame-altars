@@ -159,6 +159,14 @@ internal static class PreviewGeometry
         return null;
     }
 
+    /// <summary>A pinned altar asks for the ground now: it <paramref name="moved"/> since the last ask, or the last ask is
+    /// <see cref="ProbeRefreshMs"/> old; never before <paramref name="next"/> (<see cref="ProbeEveryMs"/> after the last).</summary>
+    internal static bool ProbeDue(bool moved, long sinceAskMs, long now, long next) =>
+        now >= next && (moved || sinceAskMs >= ProbeRefreshMs);
+
+    /// <summary>The server's probe says the player's character is far from the pin (a respawn, a fast travel): it ends.</summary>
+    internal static bool PinLeft(PreviewProbe p) => p.Distance > PinLeaveMetres;
+
     /// <summary>Whether the server answers zones asked around <paramref name="point"/>: within <see cref="ZonesAskRadius"/>
     /// of the asking player's character, or anywhere while its position is unknown (the zones are what the game shows).</summary>
     internal static bool ZonesAllowed(WorldPosition? player, WorldPosition point) =>

@@ -183,6 +183,17 @@ internal static class PreviewChecks
         Check(view.Pin.X == 100 && view.Pin.Z == 200 && view.PanX == 0 && view.ZoomLevel == 1, "reset: back where it was pinned, first level");
         Check(!new PinView(new WorldPosition(0, 0, 0), sizes).Move(double.NaN, 0, 1), "a NaN move is refused");
 
+        // ---- the pin's probes: while it moves at most every 100 ms, while it stands once a second; far from it, it goes
+        Check(PreviewGeometry.ProbeDue(moved: true, sinceAskMs: 100, now: 1000, next: 1000) &&
+              !PreviewGeometry.ProbeDue(moved: true, sinceAskMs: 50, now: 1000, next: 1050), "a moving pin asks at most every 100 ms");
+        Check(!PreviewGeometry.ProbeDue(moved: false, sinceAskMs: 500, now: 1000, next: 0) &&
+              PreviewGeometry.ProbeDue(moved: false, sinceAskMs: 1000, now: 1000, next: 0),
+            "a pin standing still asks again once a second (the reach and the altar count stay current)");
+        Check(PreviewGeometry.PinLeft(new PreviewProbe(1, false, me, ProbeVerdict.TooFar, 150)) &&
+              !PreviewGeometry.PinLeft(new PreviewProbe(1, true, me, ProbeVerdict.TooFar, 40)) &&
+              !PreviewGeometry.PinLeft(new PreviewProbe(1, false, me, ProbeVerdict.Unknown, -1)),
+            "the server saying the character is 150 m from the pin (respawned, travelled) ends it; out of reach or unknown does not");
+
         // ---- the pinned keys: only in play; the game's text chat keeps the pin but has its keys (Escape, Backspace, arrows)
         Check(MoreFlameAltarsMod.PinKeysLive(ScreenKind.InGame) && MoreFlameAltarsMod.PinKeysLive(ScreenKind.Other) &&
               MoreFlameAltarsMod.PinKeysLive(ScreenKind.None), "in play the pinned keys work");

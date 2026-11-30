@@ -79,14 +79,23 @@ public sealed partial class MoreFlameAltarsMod
         else _preview?.SendTo(player, new PreviewHolding(now));
     }
 
-    /// <summary>The host's own player, asked from its game: whether it holds a Flame Altar now (tick thread).</summary>
+    /// <summary>The host's own player, asked from its game: whether it holds a Flame Altar now, and whether its character
+    /// is dead (tick thread).</summary>
     private void TellHostHolding(EntityId player)
     {
         if (!IsLocalHost(player)) return;
-        bool holding;
-        try { holding = Players.Find(player)?.HeldItem.Id == PreviewGeometry.FlameAltarItem; }
+        bool holding, dead;
+        try
+        {
+            holding = Players.Find(player)?.HeldItem.Id == PreviewGeometry.FlameAltarItem;
+            dead = PlayerStates.Is(player, PlayerStateId.Dead);
+        }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return; }
-        Client.Post(() => OnPreviewHolding(holding));
+        Client.Post(() =>
+        {
+            OnPreviewHolding(holding);
+            _pvDead = dead;
+        });
     }
 
     /// <summary>The zones near <paramref name="point"/> (tick thread).</summary>

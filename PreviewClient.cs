@@ -62,7 +62,9 @@ public sealed partial class MoreFlameAltarsMod
     private ScreenKind _pvScreen = ScreenKind.None;  // the game's screen at this client tick
     private uint _pvSession, _pvSeq, _pvProbeSeq;
     private int _pvLocalHeld = -1, _pvProbeRev = -1, _pvPinGen;
-    private long _pvLastTick, _pvHeldNext, _pvHostAskNext, _pvZonesNext, _pvProbeNext, _pvChanged, _pvOffScreenSince;
+    private long _pvLastTick, _pvHeldNext, _pvHostAskNext, _pvZonesNext, _pvProbeNext, _pvProbeAsked, _pvChanged, _pvOffScreenSince;
+    private uint _pvPinSeq;  // the ask number when the altar was pinned
+    private volatile bool _pvDead;  // the local player's character is dead (a host learns it from its server part)
     private string _pvLastHeadline = "";
     private bool _pvNoServer, _pvWarned;
     private PreviewProbe? _pvProbe;
@@ -253,6 +255,7 @@ public sealed partial class MoreFlameAltarsMod
         var holding = Holding(now);
         if (_pin is not null && (!cfg.PlacementPreview || holding == false))
             Unpin(cfg.PlacementPreview ? "You no longer hold a Flame Altar: the pin is gone." : null);
+        if (_pin is not null && _pvDead) Unpin(null);  // died while pinned: the game's own view, for the respawn
         var show = cfg.PlacementPreview && holding == true;
         _pvScreen = Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
         keys.Pin.Enabled = keys.PinPad.Enabled = show && PinKeysLive(_pvScreen);
@@ -310,8 +313,16 @@ public sealed partial class MoreFlameAltarsMod
             _pvHeldNext = now + 250;
             if (!Client.IsHosting)
             {
-                try { _pvLocalHeld = PlayerStates.EquipmentOf(Client.LocalPlayer) is { } eq ? (eq.Held.Id == PreviewGeometry.FlameAltarItem ? 1 : 0) : -1; }
-                catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { _pvLocalHeld = -1; }
+                try
+                {
+                    _pvLocalHeld = PlayerStates.EquipmentOf(Client.LocalPlayer) is { } eq ? (eq.Held.Id == PreviewGeometry.FlameAltarItem ? 1 : 0) : -1;
+                    _pvDead = _pin is not null && PlayerStates.Is(Client.LocalPlayer, PlayerStateId.Dead);
+                }
+                catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+                {
+                    _pvLocalHeld = -1;
+                    _pvDead = false;
+                }
             }
             else if (now >= _pvHostAskNext)
             {
@@ -347,6 +358,8 @@ public sealed partial class MoreFlameAltarsMod
         _pvProbe = null;
         _pvProbeRev = -1;
         _pvProbeNext = 0;
+        _pvPinSeq = _pvSeq;  // answers to an earlier pin's probes are not this one's
+        while (_pvProbes.TryDequeue(out _)) { }
         while (_pvActs.TryDequeue(out _)) { }
         foreach (var b in _pvKeys!.Pinned) b.TakePresses();
         _pvArmed.Clear();
@@ -380,6 +393,7 @@ public sealed partial class MoreFlameAltarsMod
         _pvDraw = null;
         _pvServerHolding = -1;
         _pvLocalHeld = -1;
+        _pvDead = false;
         _pvPlacing = null;
         _pvNoServer = false;
         _pvSession = 0;
@@ -441,17 +455,24 @@ public sealed partial class MoreFlameAltarsMod
             pin.Pan(dx * speed * dt * strength, dz * speed * dt * strength);
         }
 
-        // the ground under the moved altar, from the server (at most 10 asks a second)
-        if (pin.MoveRevision != _pvProbeRev && now >= _pvProbeNext)
+        // the ground under the moved altar, from the server: at most 10 asks a second while it moves, one a second while it
+        // stands (the reach and the altar count it shows stay current)
+        if (PreviewGeometry.ProbeDue(pin.MoveRevision != _pvProbeRev, now - _pvProbeAsked, now, _pvProbeNext))
         {
-            _pvProbeNext = now + 100;
+            _pvProbeNext = now + PreviewGeometry.ProbeEveryMs;
+            _pvProbeAsked = now;
             _pvProbeRev = pin.MoveRevision;
             _pvProbeSeq = ++_pvSeq;
             PreviewAskServer(new PreviewAsk(PreviewAskKind.Probe, _pvProbeSeq, pin.Pin));
         }
         while (_pvProbes.TryDequeue(out var probe))
         {
-            if (probe.Seq > _pvProbeSeq || (_pvProbe is { } last && probe.Seq < last.Seq)) continue;  // another pin's, or older
+            if (probe.Seq <= _pvPinSeq || probe.Seq > _pvProbeSeq || (_pvProbe is { } last && probe.Seq < last.Seq)) continue;  // another pin's, or older
+            if (PreviewGeometry.PinLeft(probe))
+            {
+                Unpin("You are far from the pinned altar now: the pin is gone.");
+                return;
+            }
             if (PreviewGeometry.Horizontal(probe.At, pin.Pin) > 2) continue;  // for a spot the altar has moved away from
             _pvProbe = probe;
             if (probe.Ground) pin.SetGround(probe.At.Y);
