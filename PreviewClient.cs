@@ -66,14 +66,32 @@ public sealed partial class MoreFlameAltarsMod
     private WorldPosition _pvFace;  // where the player was when pinning: the placed altar faces there
     private volatile bool _pvDead;  // the local player's character is dead (a host learns it from its server part)
     private string _pvLastHeadline = "";
-    private bool _pvNoServer, _pvWarned;
+    private bool _pvNoServer;
     private PreviewProbe? _pvProbe;
     private CameraLease? _pvLease;
     private bool _pvCamBusy, _pvCamFailed;
     private string? _pvCamWhy;
     private int _pvCamRev = -1;
     private long _pvCamAt;
-    private (BuildingInputRequest Request, WorldPosition At, long Since, bool Asked1, bool Asked2)? _pvPlacing;
+    private PvPlacing? _pvPlacing;
+    private AimState _pvAim = new(AimRead.Unknown, -1);  // the character's own aim while pinned (PreviewGeometry.Aim)
+    private int _pvPlaceNo;                              // pinned place attempts this start, for kiln.log
+    private readonly HashSet<string> _pvShadowSaid = [];
+    private readonly Dictionary<string, int> _pvStepErrors = [];
+
+    /// <summary>One place request from the pin, from its submit to the game's answer (main thread).</summary>
+    private sealed class PvPlacing
+    {
+        public required int No;
+        public required BuildingInputRequest Request;
+        public required WorldPosition At;
+        public required long Since;
+        public required double Reach;        // the server's metres from the character at the last probe, -1 unknown
+        public required AimState Aim;        // the character's own aim at the press
+        public long DispatchedAt = -1;
+        public bool Asked1, Asked2;
+        public BuildingInputState Last = BuildingInputState.Queued;
+    }
 
     private sealed class PvKeys
     {
@@ -222,9 +240,14 @@ public sealed partial class MoreFlameAltarsMod
         try { PreviewStep(); }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            if (_pvWarned) return;
-            _pvWarned = true;
-            Log.Warn($"More Flame Altars: the placement preview skipped a step ({e.GetType().Name}: {e.Message})");
+            // each different failure is said (up to 3 times each, 12 in all), with where it was thrown: 0.5.1 said only the
+            // first of a start, so a key that failed later left nothing in kiln.log
+            var what = $"{e.GetType().Name}: {e.Message}";
+            var seen = _pvStepErrors.GetValueOrDefault(what);
+            if (seen >= 3 || _pvStepErrors.Values.Sum() >= 12) return;
+            _pvStepErrors[what] = seen + 1;
+            var at = e.StackTrace?.Split('\n').FirstOrDefault()?.Trim() ?? "";
+            Log.Warn($"More Flame Altars: the placement preview skipped a step ({what}){(at.Length > 0 ? $" {at}" : "")}");
         }
     }
 
@@ -245,12 +268,14 @@ public sealed partial class MoreFlameAltarsMod
             _pvSession = Client.ClientWorldSession;
         }
 
+        // the switches: a key that is also a key working now (the pinned altar's, the pin key) is that key's, not the switch's
+        var live = LiveChords(keys);
+        if (keys.Toggle.TakePresses() > 0 && !SwitchShadowed(keys.Toggle, "Placement preview on or off", live))
+            SetPreviewSetting("placementPreview", s => s.PlacementPreview, on => $"Placement preview {(on ? "on" : "off")} ({Key(keys.Toggle)})");
+        var outlines = keys.Outlines.TakePresses() > 0 && !SwitchShadowed(keys.Outlines, "Nearby altars' outlines on or off", live);
+        if (outlines | (_pin is not null && keys.OutlinesPad.TakePresses() > 0))
+            SetPreviewSetting("previewOutlines", s => s.PreviewOutlines, on => $"Nearby altars' outlines {(on ? "on" : "off")} ({Key(keys.Outlines)})");
         var cfg = Cfg().Value;
-        if (keys.Toggle.TakePresses() > 0) SetPreviewSetting("placementPreview", !cfg.PlacementPreview,
-            on => $"Placement preview {(on ? "on" : "off")} ({Key(keys.Toggle)})");
-        if (keys.Outlines.TakePresses() + (_pin is null ? 0 : keys.OutlinesPad.TakePresses()) > 0)
-            SetPreviewSetting("previewOutlines", !cfg.PreviewOutlines, on => $"Nearby altars' outlines {(on ? "on" : "off")} ({Key(keys.Outlines)})");
-        cfg = Cfg().Value;
 
         var holding = cfg.PlacementPreview ? Holding(now) : null;  // switched off: nothing of the player is read
         if (_pin is not null && (!cfg.PlacementPreview || holding == false))
@@ -403,6 +428,8 @@ public sealed partial class MoreFlameAltarsMod
         _pvServerHolding = -1;
         _pvLocalHeld = -1;
         _pvDead = false;
+        if (_pvPlacing is { } open)
+            PlaceLog(open.No, $"{open.Request}: left unanswered ({open.Last}): the world ended or changed", warn: true);
         _pvPlacing = null;
         _pvNoServer = false;
         _pvSession = 0;
@@ -422,8 +449,12 @@ public sealed partial class MoreFlameAltarsMod
             else if (now - _pvOffScreenSince > 300) { Unpin(null); return; }
         }
         else _pvOffScreenSince = 0;
+        _pvAim = ReadAim(pin.Pin);
 
-        var place = keys.Place.TakePresses() + keys.PlacePad.TakePresses() > 0;
+        var placeKey = keys.Place.TakePresses() > 0;
+        var placePad = keys.PlacePad.TakePresses() > 0;
+        var place = placeKey || placePad;
+        var how = placeKey ? Key(keys.Place) : placePad ? Key(keys.PlacePad) : "";
         foreach (var b in (KeyBinding[])[keys.Up, keys.Down, keys.Left, keys.Right, keys.UpPad, keys.DownPad, keys.LeftPad, keys.RightPad,
                      keys.PanUp, keys.PanDown, keys.PanLeft, keys.PanRight])
         {
@@ -433,10 +464,14 @@ public sealed partial class MoreFlameAltarsMod
         bool Held(KeyBinding b) => b.IsDown && _pvArmed.Contains(b);
         var cancel = keys.CancelPad.TakePresses() > 0;
         while (_pvActs.TryDequeue(out var act))
-            if (act) place = true;
+            if (act)
+            {
+                place = true;
+                how = how.Length > 0 ? how : "left click";
+            }
             else cancel = true;
         if (cancel) { Unpin(null); return; }
-        if (place) { PlacePinned(now); if (_pin is null) return; }
+        if (place) { PlacePinned(now, how); if (_pin is null) return; }
         if (keys.Reset.TakePresses() + keys.ResetPad.TakePresses() > 0) pin.Reset();
         var steps = keys.Farther.TakePresses() + keys.FartherPad.TakePresses() - keys.Closer.TakePresses() - keys.CloserPad.TakePresses();
         if (steps != 0) pin.Step(Math.Sign(steps) * Math.Min(Math.Abs(steps), PreviewGeometry.Levels));
@@ -484,7 +519,7 @@ public sealed partial class MoreFlameAltarsMod
             }
             if (PreviewGeometry.Horizontal(probe.At, pin.Pin) > 2) continue;  // for a spot the altar has moved away from
             if (probe.Verdict == ProbeVerdict.Unknown && _pvProbe is { Verdict: not ProbeVerdict.Unknown }) continue;  // a step the server could not look
-            _pvProbe = probe;
+            _pvProbe = probe with { Verdict = PreviewGeometry.Reread(probe.Verdict, probe.Distance) };
             // where it was pinned, the crosshair's own hit is the height (a refresh does not move it to the server's ray)
             if (probe.Ground && (pin.Moved > 0.05 || !pin.HeightKnown)) pin.SetGround(probe.At);
         }
@@ -631,26 +666,81 @@ public sealed partial class MoreFlameAltarsMod
 
     // ------------------------------------------------------------------------------------------- placing
 
-    private void PlacePinned(long now)
+    /// <summary>The character's own aim now, against the pin (Kiln's crosshair: the game's own trace, any thread).</summary>
+    private static AimState ReadAim(WorldPosition pin)
+    {
+        try
+        {
+            if (!Crosshair.Available || !Crosshair.TryGet(out var hit)) return PreviewGeometry.Aim(false, false, null, pin);
+            return PreviewGeometry.Aim(true, hit.IsHit, hit.Position, pin);
+        }
+        catch (KilnUnavailableException) { return PreviewGeometry.Aim(false, false, null, pin); }
+    }
+
+    private static string At(WorldPosition p) => $"({p.X:0.00}, {p.Y:0.00}, {p.Z:0.00})";
+
+    private static string AimWords(AimState a) => a.Read switch
+    {
+        AimRead.OnPin => $"on the pin ({a.Off:0.0} m)",
+        AimRead.Off => $"{a.Off:0.0} m from the pin",
+        AimRead.None => "on nothing",
+        _ => "unknown",
+    };
+
+    /// <summary>One kiln.log line of a pinned place attempt (every attempt and outcome has one).</summary>
+    private void PlaceLog(int no, string text, bool warn = false)
+    {
+        var line = $"More Flame Altars: pinned place #{no}: {text}";
+        if (warn) Log.Warn(line);
+        else Log.Info(line);
+    }
+
+    private void PlacePinned(long now, string how)
     {
         var pin = _pin!;
+        var no = ++_pvPlaceNo;
+        var probe = _pvProbe;
+        var reach = probe is { Verdict: not ProbeVerdict.Unknown } ? probe.Distance : -1;
+        var aim = _pvAim;
+        PlaceLog(no, $"{how} at {At(pin.Pin)}, moved {pin.Moved:0.0} m from the pin; probe {probe?.Verdict.ToString() ?? "none"}" +
+                     (reach >= 0 ? $", {reach:0.0} m from the character" : "") + $"; the character's own aim {AimWords(aim)}; " +
+                     $"height {(pin.HeightKnown ? "known" : "not known")}");
+        void Refuse(string toast, string log, ToastKind kind = ToastKind.Warning, double seconds = 6)
+        {
+            PlaceLog(no, "refused by More Flame Altars: " + log);
+            Hud.Toast(toast, kind, seconds);
+        }
         if (!BuildingInput.Available)
         {
-            Hud.Toast("Placing from the pin needs Kiln's building input, which this game does not have " +
-                      $"({Capabilities.Why(BuildingInput.Capability)}). Unpin and place the altar yourself.", ToastKind.Warning, 7);
+            var why = Capabilities.Why(BuildingInput.Capability);
+            Refuse("Placing from the pin needs Kiln's building input, which this game does not have " +
+                   $"({why}). Unpin and place the altar yourself.", $"no building input ({why})", seconds: 7);
             return;
         }
-        if (_pvProbe is { Verdict: ProbeVerdict.NoGround or ProbeVerdict.Limit or ProbeVerdict.TooFar } bad)
+        if (probe is { Verdict: ProbeVerdict.NoGround or ProbeVerdict.Limit or ProbeVerdict.TooFar } bad)
         {
-            Hud.Toast(PreviewGeometry.Words(bad.Verdict, _pvData?.Msg.Altars ?? -1, _pvData?.Msg.AltarsAllowed ?? -1) + ": not placed.",
-                ToastKind.Warning, 4);
+            var words = PreviewGeometry.Words(bad.Verdict, _pvData?.Msg.Altars ?? -1, _pvData?.Msg.AltarsAllowed ?? -1, bad.Distance);
+            var hint = bad.Verdict == ProbeVerdict.TooFar
+                ? $" Move it closer, or unpin ({Key(_pvPadLast ? _pvKeys!.PinPad : _pvKeys!.Pin)}), walk nearer and pin again."
+                : "";
+            Refuse($"Not placed: {words}.{hint}", $"probe verdict {bad.Verdict} ({words})");
             return;
         }
         if (!pin.HeightKnown)
         {
             // a moved altar has the height of its last ground answer: never placed at a guessed height
-            Hud.Toast("The ground under the moved altar isn't known yet: place it again in a moment, or put it back where you " +
-                      $"pinned it ({Key(_pvPadLast ? _pvKeys!.ResetPad : _pvKeys!.Reset)}).", ToastKind.Info, 4);
+            Refuse("The ground under the moved altar isn't known yet: place it again in a moment, or put it back where you " +
+                   $"pinned it ({Key(_pvPadLast ? _pvKeys!.ResetPad : _pvKeys!.Reset)}).", "the ground under the moved pin is not known yet",
+                ToastKind.Info, 4);
+            return;
+        }
+        if (aim.Read == AimRead.None)
+        {
+            // the game's server takes "an invalid cursor" from the player's own cursor, which has no spot now: it refuses
+            Refuse("Not placed: your character's own aim (hidden under the view from above: the mouse still turns it) is on " +
+                   "nothing, and the game judges a placement with it too. Unpin " +
+                   $"({Key(_pvPadLast ? _pvKeys!.PinPad : _pvKeys!.Pin)}), aim at the ground and pin again; pan with the arrow keys " +
+                   "or the right stick, not the mouse.", "the character's own aim is on nothing (the game's cursor has no spot)", seconds: 8);
             return;
         }
         var at = pin.Pin;
@@ -660,55 +750,81 @@ public sealed partial class MoreFlameAltarsMod
         try { r = BuildingInput.Place(at, Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)yaw)); }
         catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException)
         {
+            PlaceLog(no, $"Kiln's building input threw {e.GetType().Name}: {e.Message}", warn: true);
             Hud.Toast($"Not placed: {e.Message}", ToastKind.Warning, 5);
             return;
         }
         if (!r.Ok || r.Request is null)
         {
+            PlaceLog(no, $"Kiln's building input refused it ({r.Refusal}): {r.Reason}", warn: true);
             Hud.Toast($"Not placed: {r.Reason}", ToastKind.Warning, 5);
             return;
         }
-        _pvPlacing = (r.Request, at, now, false, false);
+        PlaceLog(no, $"{r.Request} submitted at {At(at)}, yaw {yaw * 180 / Math.PI:0} deg");
+        _pvPlacing = new PvPlacing { No = no, Request = r.Request, At = at, Since = now, Reach = reach, Aim = aim };
         Unpin(null);
     }
 
-    /// <summary>After a place: the game's answer is the new altar's zone in the server's next zones, or none.</summary>
+    /// <summary>After a place: Kiln's request until the game took it, then the game's answer: the new altar's zone in the
+    /// server's next zones, or none. Every step it takes is a kiln.log line.</summary>
     private void PlacingStep(long now)
     {
         if (_pvPlacing is not { } p) return;
         var state = p.Request.State;
-        if (state is BuildingInputState.TimedOut or BuildingInputState.Cancelled)
+        if (state != p.Last)
         {
-            _pvPlacing = null;
-            Hud.Toast(state == BuildingInputState.TimedOut
-                ? "The altar was not placed: the game did not take Kiln's building input in time."
-                : "The altar was not placed: Kiln's building input was cancelled.", ToastKind.Warning, 5);
-            return;
+            PlaceLog(p.No, $"{p.Request}: {state} after {now - p.Since} ms");
+            p.Last = state;
         }
-        if (state != BuildingInputState.Dispatched && now - p.Since < 6000) return;
-        if (_pvNoServer)
+        if (state == BuildingInputState.Dispatched && p.DispatchedAt < 0) p.DispatchedAt = now;
+        // the zones are asked again 0.8 s and 2.5 s after the game took the input (or after the submit, when Kiln can't say)
+        var from = p.DispatchedAt >= 0 ? p.DispatchedAt : state == BuildingInputState.Unknown ? p.Since : -1;
+        if (from >= 0 && !_pvNoServer)
         {
-            // no zones come from this server: it can't say whether the game placed it, so no "refused" either
-            _pvPlacing = null;
-            Hud.Toast(state == BuildingInputState.Dispatched
-                ? "Placed through the game's own building input; this server can't confirm it (it has no More Flame Altars 0.5.0)."
-                : "The altar was not placed: the game did not take Kiln's building input in time.", ToastKind.Info, 5);
-            return;
+            if (!p.Asked1 && now - from >= 800) { PreviewAskServer(new PreviewAsk(PreviewAskKind.Zones, ++_pvSeq, p.At)); p.Asked1 = true; }
+            if (!p.Asked2 && now - from >= 2500) { PreviewAskServer(new PreviewAsk(PreviewAskKind.Zones, ++_pvSeq, p.At)); p.Asked2 = true; }
         }
-        if (!p.Asked1 && now - p.Since >= 800) { PreviewAskServer(new PreviewAsk(PreviewAskKind.Zones, ++_pvSeq, p.At)); p.Asked1 = true; }
-        if (!p.Asked2 && now - p.Since >= 2500) { PreviewAskServer(new PreviewAsk(PreviewAskKind.Zones, ++_pvSeq, p.At)); p.Asked2 = true; }
-        _pvPlacing = p;
-        if (_pvData is { } d && d.At > p.Since + 500 && d.Zones.Any(z => !z.Abandoned && PreviewGeometry.Horizontal(z.AltarAt, p.At) < 2.5))
+        var zone = from >= 0 && _pvData is { } d && d.At > from + 300 &&
+                   d.Zones.Any(z => !z.Abandoned && PreviewGeometry.Horizontal(z.AltarAt, p.At) < 2.5);
+        var outcome = PreviewGeometry.Outcome(state, now - p.Since, p.DispatchedAt >= 0 ? now - p.DispatchedAt : -1, _pvNoServer, zone);
+        if (outcome == PlaceOutcome.Wait) return;
+        _pvPlacing = null;
+        var took = p.DispatchedAt >= 0 ? $"{p.DispatchedAt - p.Since} ms after the submit" : "never seen taken";
+        switch (outcome)
         {
-            _pvPlacing = null;
-            Hud.Toast("Flame Altar placed.", ToastKind.Success, 3);
-            return;
-        }
-        if (now - p.Since > 4500)
-        {
-            _pvPlacing = null;
-            Hud.Toast("The game did not place the altar there: its own placement checks refused the spot " +
-                      "(the ground, the space around it, permissions or your reach).", ToastKind.Warning, 6);
+            case PlaceOutcome.Placed:
+                PlaceLog(p.No, $"placed: the server lists a new altar zone at {At(p.At)} (the game took the input {took})");
+                Hud.Toast("Flame Altar placed.", ToastKind.Success, 3);
+                break;
+            case PlaceOutcome.NotPlaced:
+            {
+                var words = PreviewGeometry.NotPlacedWords(p.Reach, p.Aim);
+                PlaceLog(p.No, $"not placed: the game took the input {took}, and {PreviewGeometry.ConfirmMs} ms later the server lists no " +
+                               $"new altar zone within 2.5 m of {At(p.At)}; reach {(p.Reach >= 0 ? $"{p.Reach:0.0} m" : "unknown")}, " +
+                               $"the character's own aim {AimWords(p.Aim)}", warn: true);
+                Hud.Toast(words, ToastKind.Warning, 9);
+                break;
+            }
+            case PlaceOutcome.Unconfirmed:
+                PlaceLog(p.No, $"sent, not confirmed: the game took the input {took}; this server sends no zones (no More Flame Altars 0.5.0 or later)");
+                Hud.Toast("Placed through the game's own building input; this server can't confirm it (it has no More Flame Altars 0.5.0).",
+                    ToastKind.Info, 5);
+                break;
+            case PlaceOutcome.TimedOut:
+                PlaceLog(p.No, "not placed: Kiln's building input timed out before the game took it (5 s)", warn: true);
+                Hud.Toast("Not placed: the game did not take Kiln's building input within 5 s (it waits while your own building " +
+                          "button is held).", ToastKind.Warning, 6);
+                break;
+            case PlaceOutcome.Cancelled:
+                PlaceLog(p.No, "not placed: Kiln's building input was cancelled (the world changed, or the mod unloaded)", warn: true);
+                Hud.Toast("Not placed: Kiln's building input was cancelled (the world changed).", ToastKind.Warning, 5);
+                break;
+            default:
+                PlaceLog(p.No, $"not placed: Kiln lost track of the request (state {state} {now - p.Since} ms after the submit; another " +
+                               "mod's building input may have replaced it), and no altar zone came", warn: true);
+                Hud.Toast("Not placed: Kiln's building input lost track of the request (another mod's building input may have " +
+                          "replaced it). Pin and place again.", ToastKind.Warning, 6);
+                break;
         }
     }
 
@@ -724,6 +840,9 @@ public sealed partial class MoreFlameAltarsMod
         string? notice = !Crosshair.Available && pin is null ? $"The preview follows Kiln's crosshair, which is off here ({Capabilities.Why("client.crosshair")})."
             : _pvNoServer ? "This server has no More Flame Altars 0.5.0: the preview shows only the new altar's area."
             : pin is not null && _pvCamFailed ? $"The view from above is off here ({_pvCamWhy}); the pin works in the normal view."
+            : pin is not null && _pvAim.Read == AimRead.None
+                ? $"The mouse turned your character's own aim off the ground (it is hidden under this view), and the game places " +
+                  $"only while it rests on the ground: unpin ({Key(_pvPadLast ? keys.PinPad : keys.Pin)}), aim and pin again"
             : null;
         if (altar is not { } a)
         {
@@ -761,9 +880,12 @@ public sealed partial class MoreFlameAltarsMod
             var count = d?.Msg.Altars ?? -1;
             var v = _pvProbe?.Verdict ?? ProbeVerdict.Unknown;
             if (v == ProbeVerdict.Unknown && d is not null && count >= 0 && allowed > 0 && count >= allowed) v = ProbeVerdict.Limit;
+            var reach = _pvProbe is { Verdict: not ProbeVerdict.Unknown } p ? p.Distance : -1;
             probeText = v == ProbeVerdict.Valid
-                ? $"Looks placeable here (the game checks it when you place){(pin.Moved > 0.05 ? $" · moved {pin.Moved:0.0} of {PreviewGeometry.MoveRadius:0} m" : "")}"
-                : PreviewGeometry.Words(v, count, allowed);
+                ? $"Looks placeable here (the game checks it when you place)" +
+                  (reach >= 0 ? $" · {reach:0.0} of {PreviewGeometry.AltarReachMetres:0} m from you" : "") +
+                  (pin.Moved > 0.05 ? $" · moved {pin.Moved:0.0} m" : "")
+                : PreviewGeometry.Words(v, count, allowed, reach);
             probeTone = v switch { ProbeVerdict.Valid => SeparateTone, ProbeVerdict.Unknown => Neutral, _ => BadTone };
             if (v is ProbeVerdict.NoGround or ProbeVerdict.Limit or ProbeVerdict.TooFar) tone = BadTone;
         }
@@ -801,14 +923,58 @@ public sealed partial class MoreFlameAltarsMod
         return s.StartsWith("Pad:", StringComparison.Ordinal) ? s[4..] : s;
     }
 
-    private void SetPreviewSetting(string path, bool value, Func<bool, string> say)
+    /// <summary>Switches one of the preview's settings, saved. Kiln writes a mod's config only on the mods' tick thread:
+    /// in a game that hosts its world (single player too) that is the server world's thread, not this client tick's, so
+    /// 0.5.0 and 0.5.1 threw here (TrySet: "This must run on the tick thread") and the key did nothing. The change is made
+    /// there now, flipped from the value it has then; the toast and a kiln.log line say what happened.</summary>
+    private void SetPreviewSetting(string path, Func<Settings, bool> current, Func<bool, string> say)
     {
-        _saving = true;
-        bool ok;
-        string error;
-        try { ok = Cfg().TrySet(path, value, out error); }
-        finally { _saving = false; }
-        Hud.Toast(ok ? say(value) : $"Not saved: {error}", ok ? ToastKind.Info : ToastKind.Warning, 2.5);
+        Context.Scheduler.Post(() =>
+        {
+            var value = !current(Cfg().Value);
+            bool ok;
+            string error;
+            _saving = true;
+            try { ok = Cfg().TrySet(path, value, out error); }
+            catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException)
+            {
+                ok = false;
+                error = e.Message;
+            }
+            finally { _saving = false; }
+            var text = ok ? say(value) : $"Not saved: {error}";
+            if (ok) Log.Info($"More Flame Altars: {text}, saved ({path} = {(value ? "true" : "false")})");
+            else Log.Warn($"More Flame Altars: {path} was not switched: {error}");
+            try { Client.Post(() => Hud.Toast(text, ok ? ToastKind.Info : ToastKind.Warning, 2.5)); }
+            catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException) { }  // no game client here
+        });
+    }
+
+    /// <summary>The keys that work at this client tick besides the switches: the pin keys while the preview shows, and the
+    /// pinned altar's keys while one is pinned.</summary>
+    private List<KeyChord> LiveChords(PvKeys k)
+    {
+        var live = new List<KeyChord>();
+        if (k.Pin.Enabled) live.Add(k.Pin.Key);
+        if (k.PinPad.Enabled) live.Add(k.PinPad.Key);
+        if (_pin is not null) live.AddRange(k.Pinned.Where(b => b.Enabled && b != k.OutlinesPad).Select(b => b.Key));
+        return live;
+    }
+
+    /// <summary>A switch pressed on a key another working key has: the other key wins (a toast and a kiln.log line once per
+    /// key). True when the switch rests.</summary>
+    private bool SwitchShadowed(KeyBinding sw, string what, List<KeyChord> live)
+    {
+        if (!PreviewGeometry.Shadowed(sw.Key, live)) return false;
+        var other = _pvKeys!.Pinned.Append(_pvKeys.Pin).Append(_pvKeys.PinPad).FirstOrDefault(b => b.Enabled && b.Key == sw.Key);
+        if (_pvShadowSaid.Add($"{sw.Id}={sw.Key}"))
+        {
+            var text = $"\"{what}\" is on {Key(sw)}, which is also \"{other?.Description ?? "another key"}\" here: that one wins. " +
+                       "Give one of them another key (Kiln menu > Keys > More Flame Altars).";
+            Log.Warn($"More Flame Altars: {text}");
+            Hud.Toast(text, ToastKind.Warning, 6);
+        }
+        return true;
     }
 
     /// <summary>The preview's own settings (each player's own; a server ignores them).</summary>

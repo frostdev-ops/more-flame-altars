@@ -2,7 +2,8 @@
 // The placement preview's offline checks: the merge prediction (touching counts, the edge margin, two bases joined, the
 // first upgrade that merges, abandoned zones, mergeBases), the game's grouping of touching zones, the zone offset, the
 // inspection view (zoom steps, wheel, moves held within the bound, pan, reset), dashes, the screen-to-world direction, the
-// server's verdicts, the hint texts and the preview channel's messages (round trips and refusals).
+// server's verdicts, the hint texts and the preview channel's messages (round trips and refusals). 0.5.2: the Flame Altar's
+// 8 m reach, the character's own aim, what a place request came to, and switch keys on the same key as a working key.
 using System.Numerics;
 using Kiln;
 using MoreFlameAltars;
@@ -111,8 +112,70 @@ internal static class PreviewChecks
         Check(PreviewGeometry.Judge(false, 5, 1, 16) == ProbeVerdict.NoGround, "no ground");
         Check(PreviewGeometry.Judge(true, 5, 16, 16) == ProbeVerdict.Limit, "the limit");
         Check(PreviewGeometry.Judge(true, 40, 2, 16) == ProbeVerdict.TooFar, "out of reach");
-        Check(PreviewGeometry.Judge(true, 30, 2, 16) == ProbeVerdict.Valid && PreviewGeometry.Judge(true, 3, -1, -1) == ProbeVerdict.Valid,
+        Check(PreviewGeometry.Judge(true, 7, 2, 16) == ProbeVerdict.Valid && PreviewGeometry.Judge(true, 3, -1, -1) == ProbeVerdict.Valid,
             "within reach and below the limit (or the limit unknown)");
+
+        // ---- 0.5.2: the Flame Altar's own reach (game data: restrictDistance, maxDistance 8 m from the character to the
+        // centre of its placement box, 0.35 m off its spot), not the crosshair's 31 m
+        Check(PreviewGeometry.AltarReachMetres == 8 && PreviewGeometry.PlaceReachMetres <= 8 - Math.Sqrt(0.25 * 0.25 * 2) - 0.1,
+            "the pinned spot counts as in reach only where the box's centre surely is within the game's 8 m");
+        Check(PreviewGeometry.Judge(true, 30, 2, 16) == ProbeVerdict.TooFar, "30 m from the character: 0.5.1 said placeable, the game refuses");
+        Check(PreviewGeometry.Judge(true, 7.4, 2, 16) == ProbeVerdict.Valid && PreviewGeometry.Judge(true, 7.6, 2, 16) == ProbeVerdict.TooFar &&
+              PreviewGeometry.Judge(true, 9.3, 2, 16) == ProbeVerdict.TooFar, "7.4 m placeable; 7.6 m and 9.3 m too far");
+        Check(PreviewGeometry.Judge(false, 20, 2, 16) == ProbeVerdict.NoGround && PreviewGeometry.Judge(true, 20, 16, 16) == ProbeVerdict.Limit,
+            "no ground and the limit are said before the reach");
+        Check(PreviewGeometry.Reread(ProbeVerdict.Valid, 20) == ProbeVerdict.TooFar && PreviewGeometry.Reread(ProbeVerdict.Valid, 5) == ProbeVerdict.Valid &&
+              PreviewGeometry.Reread(ProbeVerdict.NoGround, 20) == ProbeVerdict.NoGround && PreviewGeometry.Reread(ProbeVerdict.Unknown, -1) == ProbeVerdict.Unknown &&
+              PreviewGeometry.Reread(ProbeVerdict.Valid, -1) == ProbeVerdict.Valid,
+            "a 0.5.0/0.5.1 server's 'valid' at 20 m is too far in a 0.5.2 game; other verdicts and an unknown distance stay");
+        var tooFar = PreviewGeometry.Words(ProbeVerdict.TooFar, 3, 16, 9.34);
+        Check(tooFar.Contains("(9.3 m)") && tooFar.Contains("within 8 m of your character") && !tooFar.Contains("31"),
+            "too far: the distance and the game's 8 m, never 31 m");
+        Check(PreviewGeometry.Words(ProbeVerdict.TooFar, 3, 16) == "Too far from you: the game places a Flame Altar within 8 m of your character",
+            "too far with the distance unknown");
+
+        // ---- 0.5.2: the character's own aim while pinned (the game's server takes four checks from it)
+        var pinAt = new WorldPosition(100, 50, 100);
+        Check(PreviewGeometry.Aim(false, true, pinAt, pinAt).Read == AimRead.Unknown, "no crosshair sample: unknown");
+        Check(PreviewGeometry.Aim(true, false, null, pinAt) == new AimState(AimRead.None, -1), "the aim on nothing");
+        Check(PreviewGeometry.Aim(true, true, null, pinAt).Read == AimRead.None, "a hit without a point is no spot");
+        Check(PreviewGeometry.Aim(true, true, new WorldPosition(double.NaN, 0, 0), pinAt).Read == AimRead.None, "a NaN point is no spot");
+        Check(PreviewGeometry.Aim(true, true, new WorldPosition(101.5, 49, 101.5), pinAt) is { Read: AimRead.OnPin } on && Math.Abs(on.Off - Math.Sqrt(4.5)) < 1e-9,
+            "2.1 m from the pin: on it");
+        Check(PreviewGeometry.Aim(true, true, new WorldPosition(106, 50, 100), pinAt) is { Read: AimRead.Off, Off: 6 }, "6 m from the pin: off it");
+
+        // ---- 0.5.2: what a place request came to
+        PlaceOutcome O(BuildingInputState s, long sinceSubmit, long sinceDispatch = -1, bool noServer = false, bool zone = false) =>
+            PreviewGeometry.Outcome(s, sinceSubmit, sinceDispatch, noServer, zone);
+        Check(O(BuildingInputState.Queued, 100) == PlaceOutcome.Wait && O(BuildingInputState.Pressed, 4000) == PlaceOutcome.Wait,
+            "queued or pressed: wait for Kiln");
+        Check(O(BuildingInputState.Pressed, 13_000) == PlaceOutcome.Lost, "pressed past Kiln's own 10 s end: lost");
+        Check(O(BuildingInputState.TimedOut, 5100) == PlaceOutcome.TimedOut && O(BuildingInputState.Cancelled, 30) == PlaceOutcome.Cancelled,
+            "Kiln's timeout and cancel are said as such");
+        Check(O(BuildingInputState.Dispatched, 200, 100) == PlaceOutcome.Wait && O(BuildingInputState.Dispatched, 4400, 4300) == PlaceOutcome.Wait,
+            "dispatched: wait for the zones");
+        Check(O(BuildingInputState.Dispatched, 4700, 4500) == PlaceOutcome.NotPlaced, "4.5 s after the game took it, no altar: not placed");
+        Check(O(BuildingInputState.Dispatched, 60_000, 30_000, zone: true) == PlaceOutcome.Placed && O(BuildingInputState.Unknown, 900, zone: true) == PlaceOutcome.Placed,
+            "a new zone at the spot is placed, whatever Kiln says");
+        Check(O(BuildingInputState.Dispatched, 300, 200, noServer: true) == PlaceOutcome.Unconfirmed, "no zones from this server: sent, not confirmed");
+        Check(O(BuildingInputState.Unknown, 5000) == PlaceOutcome.Wait && O(BuildingInputState.Unknown, 7000) == PlaceOutcome.Wait &&
+              O(BuildingInputState.Unknown, 10_600) == PlaceOutcome.Lost && O(BuildingInputState.Unknown, 6100, noServer: true) == PlaceOutcome.Lost,
+            "Kiln can't say: the zones get their time, then it is lost");
+        var notPlaced = PreviewGeometry.NotPlacedWords(5.24, new AimState(AimRead.OnPin, 0.4));
+        Check(notPlaced.Contains("5.2 of 8 m") && notPlaced.Contains("enemies nearby") && notPlaced.Contains("no-build area"),
+            "not placed with the aim on the pin: the reach it had, then the game's other checks");
+        var aimOff = PreviewGeometry.NotPlacedWords(-1, new AimState(AimRead.Off, 6));
+        Check(aimOff.Contains("6 m from the pin") && aimOff.Contains("pin again") && !aimOff.Contains("of 8 m"),
+            "not placed with the aim elsewhere: says so, the reach left out when unknown");
+        Check(PreviewGeometry.NotPlacedWords(3, new AimState(AimRead.None, -1)).Contains("was on nothing"), "not placed with the aim on nothing");
+
+        // ---- 0.5.2: a switch on the same key as a working key rests; Kiln matches modifiers exactly (HadToRegister)
+        var shiftA = KeyChord.Parse("Shift+A");
+        Check(!PreviewGeometry.Shadowed(shiftA, [KeyChord.Parse("A"), KeyChord.Parse("W")]), "Shift+A is not the pinned altar's A");
+        Check(PreviewGeometry.Shadowed(KeyChord.Parse("A"), [KeyChord.Parse("A")]), "A on the switch and on 'move left': the move wins while pinned");
+        Check(!PreviewGeometry.Shadowed(KeyChord.Parse("Ctrl+F5"), [KeyChord.Parse("F5"), KeyChord.Parse("Pad:RS")]) &&
+              PreviewGeometry.Shadowed(KeyChord.Parse("F5"), [KeyChord.Parse("F5")]), "Ctrl+F5 is not the pin's F5; F5 on both would be");
+        Check(!PreviewGeometry.Shadowed(KeyChord.None, [KeyChord.None]), "a switch with no key is never shadowed");
 
         // ---- the server's bounds: asks per second by kind, and answers only around the asking player's character
         var rate = new PreviewRate();

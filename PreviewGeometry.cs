@@ -90,7 +90,7 @@ public enum ProbeVerdict : byte
     Valid = 0,
     /// <summary>No ground within reach below or above the pinned spot (water, a cliff, a hole).</summary>
     NoGround = 1,
-    /// <summary>Farther from the player than the game places (about 31 m).</summary>
+    /// <summary>Farther from the player's character than the game places a Flame Altar (8 m).</summary>
     TooFar = 2,
     /// <summary>The world has as many Flame Altars as its Flame level allows.</summary>
     Limit = 3,
@@ -131,9 +131,24 @@ internal static class PreviewGeometry
     /// <summary>Within this many metres of a zone (not touching), the spot the game snaps to decides: "may merge".</summary>
     internal const double EdgeMargin = 1.5;
 
-    /// <summary>The game's longest reach for the item in hand (its crosshair trace is clamped to 7 to 31 m): farther
-    /// from the player than this, the game does not place.</summary>
+    /// <summary>The game's longest crosshair trace for any item in hand (clamped to 7 to 31 m): the bound of how far a pin
+    /// can be from the character (<see cref="ProbeRadius"/>). Not the Flame Altar's reach: <see cref="AltarReachMetres"/>.</summary>
     internal const double ReachMetres = 31;
+
+    /// <summary>How far from the character the game places a Flame Altar. Game data (1287369) for
+    /// Prop_Building_T0_FlameAltar_Small_Build_Base: equipment.restrictDistance on, maxDistance 8 m (directionalDistances
+    /// off). Both cursor programs test it (client 26430625: 0x292790, called from the cursor checks at 0x29b454; the hosted
+    /// world's server cursor too): the straight-line distance from the character's position to the centre of the altar's
+    /// placement box, 0.35 m off the altar's own spot. Past it the game sets CursorTooFarAway and does not place, and a
+    /// mod's building input is judged the same way. 0.5.0 and 0.5.1 took the crosshair's 31 m for the altar's reach.</summary>
+    internal const double AltarReachMetres = 8;
+
+    /// <summary>A pinned altar counts as within reach up to this many metres from the character: the game's 8 m less the
+    /// placement box's 0.35 m offset and a margin for the character's sway between the server's answer and the press.</summary>
+    internal const double PlaceReachMetres = 7.5;
+
+    /// <summary>Within this many metres (horizontally) of the pin, the character's own aim is on the pin.</summary>
+    internal const double AimNearMetres = 2.5;
 
     /// <summary>How far the pinned altar may be moved from where it was pinned.</summary>
     internal const double MoveRadius = 16;
@@ -296,14 +311,89 @@ internal static class PreviewGeometry
         return best;
     }
 
-    /// <summary>What the server says of a pinned spot (the rules it can check; the game checks the rest at placing).</summary>
+    /// <summary>What the server says of a pinned spot (the rules it can check; the game checks the rest at placing).
+    /// <paramref name="distanceToPlayer"/>: straight-line metres from the character to the spot.</summary>
     internal static ProbeVerdict Judge(bool ground, double distanceToPlayer, int altars, int allowed)
     {
         if (!ground) return ProbeVerdict.NoGround;
         if (altars >= 0 && allowed > 0 && altars >= allowed) return ProbeVerdict.Limit;
-        if (distanceToPlayer > ReachMetres) return ProbeVerdict.TooFar;
+        if (distanceToPlayer > PlaceReachMetres) return ProbeVerdict.TooFar;
         return ProbeVerdict.Valid;
     }
+
+    /// <summary>A probe's verdict as this game reads it: a server before 0.5.2 judged the reach by the crosshair's 31 m, so
+    /// a "valid" spot farther than the altar's own reach is too far here as well.</summary>
+    internal static ProbeVerdict Reread(ProbeVerdict v, double distanceToPlayer) =>
+        v == ProbeVerdict.Valid && distanceToPlayer > PlaceReachMetres ? ProbeVerdict.TooFar : v;
+
+    // ------------------------------------------------------------------------------------------- placing from the pin
+
+    /// <summary>Where the character's own aim is while an altar is pinned. The view from above is the picture only: the
+    /// game's own camera, aim and cursor stay the character's, and the mouse still turns them. The game's server takes four
+    /// of its checks from the player's own cursor (client 26430625, the hosted world's server cursor at 0x298a68: an
+    /// invalid cursor, the area occupied, a bad surface normal, the cursor off), and Kiln's building input keeps those
+    /// (it writes the position only), so they are the checks of the spot under the character's aim, not of the pin.</summary>
+    internal static AimState Aim(bool known, bool hit, WorldPosition? at, WorldPosition pin)
+    {
+        if (!known) return new AimState(AimRead.Unknown, -1);
+        if (!hit || at is not { } p || !PreviewWire.Finite(p)) return new AimState(AimRead.None, -1);
+        var off = Horizontal(p, pin);
+        return new AimState(off <= AimNearMetres ? AimRead.OnPin : AimRead.Off, off);
+    }
+
+    /// <summary>Milliseconds after its dispatch with no new altar zone at the spot: the game did not place it.</summary>
+    internal const long ConfirmMs = 4500;
+
+    /// <summary>A request whose state Kiln no longer knows (another mod's request replaced it): this long after the submit
+    /// it counts as dispatched, for the zones to say.</summary>
+    internal const long UnknownGraceMs = 6000;
+
+    /// <summary>Kiln ends a queued or pressed request by 10 s after its press; past this it is lost.</summary>
+    internal const long LostAfterMs = 12000;
+
+    /// <summary>What a placing request has come to (the client tick asks each step). <paramref name="sinceDispatchMs"/>: -1
+    /// before it was seen dispatched; <paramref name="zoneSeen"/>: an answer newer than the dispatch has a new altar's zone
+    /// at the spot.</summary>
+    internal static PlaceOutcome Outcome(BuildingInputState state, long sinceSubmitMs, long sinceDispatchMs, bool noServer, bool zoneSeen)
+    {
+        if (zoneSeen) return PlaceOutcome.Placed;
+        switch (state)
+        {
+            case BuildingInputState.TimedOut: return PlaceOutcome.TimedOut;
+            case BuildingInputState.Cancelled: return PlaceOutcome.Cancelled;
+            case BuildingInputState.Queued or BuildingInputState.Pressed:
+                return sinceSubmitMs >= LostAfterMs ? PlaceOutcome.Lost : PlaceOutcome.Wait;
+            case BuildingInputState.Dispatched:
+                if (noServer) return PlaceOutcome.Unconfirmed;
+                return sinceDispatchMs >= ConfirmMs ? PlaceOutcome.NotPlaced : PlaceOutcome.Wait;
+            default:  // Unknown: Kiln can't say; the zones still can
+                if (sinceSubmitMs < UnknownGraceMs) return PlaceOutcome.Wait;
+                if (noServer) return PlaceOutcome.Lost;
+                return sinceSubmitMs >= UnknownGraceMs + ConfirmMs ? PlaceOutcome.Lost : PlaceOutcome.Wait;
+        }
+    }
+
+    /// <summary>The toast when the game did not place a dispatched altar: what the mod knows (the reach, the character's
+    /// own aim), then the game's other checks, which it does not report to mods.</summary>
+    internal static string NotPlacedWords(double reach, AimState aim)
+    {
+        var lead = "The game did not place the altar there" +
+                   (reach >= 0 ? $" (within your reach: {reach:0.0} of {AltarReachMetres:0} m)" : "");
+        return aim.Read switch
+        {
+            AimRead.Off => $"{lead}. Your character's own aim (hidden under the view from above) was {aim.Off:0} m from the pin, " +
+                           "and the game also judges the ground under it: unpin, aim at the spot and pin again.",
+            AimRead.None => $"{lead}. Your character's own aim (hidden under the view from above) was on nothing: unpin, aim at " +
+                            "the spot and pin again.",
+            _ => $"{lead}. Its other checks (not told to mods): enemies nearby, a no-build area (villagers, beds, camps), " +
+                 "something in the way, steep ground.",
+        };
+    }
+
+    /// <summary>A switch key (the preview on or off, its outlines) that is the same key as one that works now (the pinned
+    /// altar's keys, the pin key): that key wins and the switch rests. Kiln matches modifiers exactly, so Shift+A is not
+    /// A.</summary>
+    internal static bool Shadowed(KeyChord chord, IEnumerable<KeyChord> live) => !chord.IsNone && live.Any(c => c == chord);
 
     // ------------------------------------------------------------------------------------------- the inspection view
 
@@ -439,13 +529,50 @@ internal static class PreviewGeometry
         };
     }
 
-    /// <summary>The probe's verdict in words; empty for <see cref="ProbeVerdict.Valid"/>.</summary>
-    internal static string Words(ProbeVerdict v, int altars, int allowed) => v switch
+    /// <summary>The probe's verdict in words; empty for <see cref="ProbeVerdict.Valid"/>. <paramref name="distance"/>: the
+    /// server's metres from the character, -1 unknown.</summary>
+    internal static string Words(ProbeVerdict v, int altars, int allowed, double distance = -1) => v switch
     {
         ProbeVerdict.NoGround => "No ground here",
-        ProbeVerdict.TooFar => $"Too far from you: the game places within about {ReachMetres:0} m",
+        ProbeVerdict.TooFar => $"Too far from you{(distance >= 0 ? $" ({distance:0.0} m)" : "")}: the game places a Flame Altar " +
+                               $"within {AltarReachMetres:0} m of your character",
         ProbeVerdict.Limit => $"Altar limit reached ({altars} of {allowed})",
         ProbeVerdict.Unknown => "Checking the spot...",
         _ => "",
     };
+}
+
+/// <summary>Where the character's own aim is, as <see cref="PreviewGeometry.Aim"/> reads it.</summary>
+internal enum AimRead : byte
+{
+    /// <summary>Kiln's crosshair can't say (off on this build, no fresh sample).</summary>
+    Unknown,
+    /// <summary>The aim is on nothing within the held altar's reach.</summary>
+    None,
+    /// <summary>The aim is on the ground within <see cref="PreviewGeometry.AimNearMetres"/> of the pin.</summary>
+    OnPin,
+    /// <summary>The aim is on something farther from the pin.</summary>
+    Off,
+}
+
+/// <summary>The character's own aim and how far (horizontally) it is from the pin, -1 when it has no point.</summary>
+internal readonly record struct AimState(AimRead Read, double Off);
+
+/// <summary>What a placing request came to.</summary>
+internal enum PlaceOutcome : byte
+{
+    /// <summary>Not decided yet.</summary>
+    Wait,
+    /// <summary>The server's zones have a new altar at the spot.</summary>
+    Placed,
+    /// <summary>Dispatched, and no new altar at the spot by <see cref="PreviewGeometry.ConfirmMs"/>: the game refused it.</summary>
+    NotPlaced,
+    /// <summary>Dispatched; this server sends no zones, so it can't say.</summary>
+    Unconfirmed,
+    /// <summary>Kiln's building input timed out before the game took it.</summary>
+    TimedOut,
+    /// <summary>Kiln's building input cancelled it.</summary>
+    Cancelled,
+    /// <summary>Kiln lost track of it and no altar came.</summary>
+    Lost,
 }

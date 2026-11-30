@@ -666,6 +666,53 @@ RunPath("switching the merge off while it is in effect", () =>
 
 // the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
 RunPath("placement preview", () => checks += PreviewChecks.Run());
+
+// 0.5.2 (HadToRegister): the preview's switch keys (Ctrl+F5, Shift+F5) run on the client tick, the game's main thread. In a
+// game that hosts its world (single player too) Kiln's mods tick on the server world's thread, and a config write off it
+// throws ("This must run on the tick thread"): 0.5.1 wrote the setting right there, so the key did nothing. The write is
+// posted to the mods' tick now: nothing changes on the calling thread, each press flips the value once when it runs.
+RunPath("the preview's switches write on the mods' tick", () =>
+{
+    var tmp = Path.Combine(Path.GetTempPath(), "mfa-offline-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(tmp);
+    var configDir = typeof(Config).Assembly.GetType("Kiln.KilnPaths")!.GetProperty("Config", BindingFlags.Public | BindingFlags.Static)!;
+    var previousDir = configDir.GetValue(null);
+    configDir.SetValue(null, tmp);
+    try
+    {
+        var cfg = Config.Register<ModSettings>(name: "switch");
+        var mod = OfflineMod();
+        modType.GetField("_cfg", instance)!.SetValue(mod, cfg);
+        var pending = (Queue<Action>)typeof(ModContext).GetField("Pending", instance)!.GetValue(mod.Context)!;
+        void Press() => Call(mod, "SetPreviewSetting", "placementPreview", (Func<ModSettings, bool>)(s => s.PlacementPreview),
+            (Func<bool, string>)(on => $"Placement preview {(on ? "on" : "off")}"));
+        void RunTick()
+        {
+            while (pending.TryDequeue(out var work)) work();
+        }
+        bool InFile() => Convert.ToBoolean(cfg.Entries.First(e => e.Path == "placementPreview").FileValue);
+        Check(cfg.Value.PlacementPreview, "the preview starts on");
+        Press();
+        Check(cfg.Value.PlacementPreview && pending.Count == 1, "the press writes nothing on the calling thread: one piece of tick work waits");
+        RunTick();
+        Check(!cfg.Value.PlacementPreview && !InFile() && !(bool)modType.GetField("_saving", instance)!.GetValue(mod)!,
+            "on the mods' tick the preview goes off, the file holds it, and the save guard is down again");
+        Press();
+        Press();
+        RunTick();
+        Check(!cfg.Value.PlacementPreview && !InFile(), "two presses before the tick: on, then off again (each press flips once)");
+        Call(mod, "SetPreviewSetting", "previewOutlines", (Func<ModSettings, bool>)(s => s.PreviewOutlines), (Func<bool, string>)(on => $"{on}"));
+        RunTick();
+        Check(!cfg.Value.PreviewOutlines && !Convert.ToBoolean(cfg.Entries.First(e => e.Path == "previewOutlines").FileValue),
+            "the outlines switch the same way");
+    }
+    finally
+    {
+        typeof(Config).GetMethod("Reset", statics)!.Invoke(null, null);
+        configDir.SetValue(null, previousDir);
+        Directory.Delete(tmp, recursive: true);
+    }
+});
 RunPath("the preview's server answer without a world", () =>
 {
     // no Kiln services here (no world, no build zones, no table): the server still answers, with the game's own sizes
