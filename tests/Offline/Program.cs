@@ -677,6 +677,10 @@ RunPath("the preview's server answer without a world", () =>
     z.Encode(w);
     var r = new NetReader(w.WrittenSpan);
     Check(PreviewZones.Decode(ref r).Sizes.Length == 5, "and the answer passes the client's decoder");
+    // no world here: the server can't say where the asking player stands, so it rays no ground for it
+    var p = (PreviewProbe)Call(OfflineMod(), "ProbeAt", 4u, new WorldPosition(3000, 850, 1500), new EntityId(77))!;
+    Check(p.Seq == 4 && !p.Ground && p.Verdict == ProbeVerdict.Unknown && p.Distance == -1,
+        "a probe for a player whose position is unknown: no ground ray, the answer unknown");
 });
 
 if (failures.Count > 0)

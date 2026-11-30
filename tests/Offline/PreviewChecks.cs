@@ -114,6 +114,35 @@ internal static class PreviewChecks
         Check(PreviewGeometry.Judge(true, 30, 2, 16) == ProbeVerdict.Valid && PreviewGeometry.Judge(true, 3, -1, -1) == ProbeVerdict.Valid,
             "within reach and below the limit (or the limit unknown)");
 
+        // ---- the server's bounds: asks per second by kind, and answers only around the asking player's character
+        var rate = new PreviewRate();
+        var zonesOk = Enumerable.Range(0, 10).Count(_ => rate.Allow(7, PreviewAskKind.Zones, 5_000));
+        var probesOk = Enumerable.Range(0, 40).Count(_ => rate.Allow(7, PreviewAskKind.Probe, 5_000));
+        Check(zonesOk == PreviewRate.ZonesPerSecond && probesOk == PreviewRate.ProbesPerSecond,
+            "a player gets a few zone lists and the probes of a moving pin per second, each kind its own budget");
+        Check(rate.Allow(8, PreviewAskKind.Zones, 5_000) && rate.Allow(7, PreviewAskKind.Zones, 6_000),
+            "another player has a budget of its own, and the next second a new one");
+        Check(1000 / PreviewGeometry.ProbeEveryMs + 1 <= PreviewRate.ProbesPerSecond, "the client's own pace (a moving pin and the refresh) fits the budget");
+        var me = new WorldPosition(1000, 50, 1000);
+        Check(PreviewGeometry.ProbeRefusal(1, new WorldPosition(1040, 80, 1030), me) is null, "a pin 50 m from the character: the server rays the ground");
+        var refused = PreviewGeometry.ProbeRefusal(2, new WorldPosition(1100, 50, 1000), me);
+        Check(refused is { Ground: false, Verdict: ProbeVerdict.TooFar, Seq: 2 } && Math.Abs(refused.Distance - 100) < 1e-3,
+            "100 m from the character: too far, and no ground ray (no probing of other bases from afar)");
+        Check(PreviewGeometry.ProbeRefusal(3, me, null) is { Ground: false, Verdict: ProbeVerdict.Unknown, Distance: -1 },
+            "where the server can't say where the character is: no ground ray");
+        Check(PreviewGeometry.ZonesAllowed(me, new WorldPosition(1250, 0, 1100)) && !PreviewGeometry.ZonesAllowed(me, new WorldPosition(1400, 0, 1000)) &&
+              PreviewGeometry.ZonesAllowed(null, new WorldPosition(9000, 0, 9000)), "zones only around the character (300 m), or anywhere when its position is unknown");
+        Check(PreviewGeometry.ProbeRadius >= PreviewGeometry.ReachMetres + PreviewGeometry.MoveRadius + 8 &&
+              PreviewGeometry.PinLeaveMetres > PreviewGeometry.ProbeRadius, "the bound holds every pin the game could place, and the pin goes only past it");
+        Check(RefusedRoundTrip(), "a refused probe passes the client's decoder");
+        bool RefusedRoundTrip()
+        {
+            var w = new NetWriter();
+            refused!.Encode(w);
+            var r = new NetReader(w.WrittenSpan);
+            return PreviewProbe.Decode(ref r).Verdict == ProbeVerdict.TooFar;
+        }
+
         // ---- the inspection view
         var view = new PinView(new WorldPosition(100, 50, 200), sizes);
         view.SetLens(60, 16 / 9.0);

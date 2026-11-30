@@ -89,6 +89,27 @@ public enum ProbeVerdict : byte
     Unknown = 4,
 }
 
+/// <summary>How many preview asks the server takes from each player per second, by kind: a few zone lists (the client asks
+/// every few seconds, and an answer can be some 25 KB) and the probes of a moving pin (one ground ray each).</summary>
+internal sealed class PreviewRate
+{
+    internal const int ZonesPerSecond = 3, ProbesPerSecond = 15;
+
+    private readonly Dictionary<(uint Player, PreviewAskKind Kind), (long Second, int Count)> _seen = [];
+
+    /// <summary>Counts an ask of <paramref name="player"/> at <paramref name="nowMs"/>; false past this second's budget.</summary>
+    public bool Allow(uint player, PreviewAskKind kind, long nowMs)
+    {
+        var second = nowMs / 1000;
+        if (_seen.Count > 1024) _seen.Clear();  // players come and go; an entry is one second's count
+        var key = (player, kind);
+        var (at, count) = _seen.GetValueOrDefault(key, (-1, 0));
+        count = at == second ? count + 1 : 1;
+        _seen[key] = (second, count);
+        return count <= (kind == PreviewAskKind.Zones ? ZonesPerSecond : ProbesPerSecond);
+    }
+}
+
 internal static class PreviewGeometry
 {
     /// <summary>The Flame Altar the player places (game data: Prop_Building_T0_FlameAltar_Small_Build_Base, "Flame
@@ -113,6 +134,35 @@ internal static class PreviewGeometry
 
     /// <summary>Altar zones a message holds at most (the nearest).</summary>
     internal const int MaxZones = 128;
+
+    /// <summary>The server rays the ground only this far (horizontally) from the asking player's character: a pin is at
+    /// most the crosshair's reach plus <see cref="MoveRadius"/> from it, with room for the camera behind the character.</summary>
+    internal const double ProbeRadius = 64;
+
+    /// <summary>The server answers zones asked around a point at most this far (horizontally) from the asking player's
+    /// character: the preview asks around its crosshair or its pin, never across the world.</summary>
+    internal const double ZonesAskRadius = 300;
+
+    /// <summary>The pin goes when the server says the character is farther than this from it (respawned, travelled).</summary>
+    internal const double PinLeaveMetres = 100;
+
+    /// <summary>A moving pin asks for the ground at most this often; a still one every <see cref="ProbeRefreshMs"/>, so the
+    /// reach and the altar count it shows stay current.</summary>
+    internal const int ProbeEveryMs = 100, ProbeRefreshMs = 1000;
+
+    /// <summary>The server's answer to a probe it does not ray the ground for: unknown where it can't say where the asking
+    /// player's character is, too far past <see cref="ProbeRadius"/>; null when it rays.</summary>
+    internal static PreviewProbe? ProbeRefusal(uint seq, WorldPosition point, WorldPosition? player)
+    {
+        if (player is not { } p) return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, -1);
+        if (Horizontal(p, point) > ProbeRadius) return new PreviewProbe(seq, false, point, ProbeVerdict.TooFar, (float)p.DistanceTo(point));
+        return null;
+    }
+
+    /// <summary>Whether the server answers zones asked around <paramref name="point"/>: within <see cref="ZonesAskRadius"/>
+    /// of the asking player's character, or anywhere while its position is unknown (the zones are what the game shows).</summary>
+    internal static bool ZonesAllowed(WorldPosition? player, WorldPosition point) =>
+        player is not { } p || Horizontal(p, point) <= ZonesAskRadius;
 
     /// <summary>The game's full build-zone sizes at altar levels 1 to 5 (game data 1287369), before any setting.</summary>
     internal static readonly Vector3[] GameSizes =

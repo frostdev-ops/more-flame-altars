@@ -13,9 +13,8 @@ public sealed partial class MoreFlameAltarsMod
 {
     private NetChannel? _preview;
 
-    /// <summary>Asks a player may send in one second (probes come at most 10 a second, zones every few seconds).</summary>
-    private const int PreviewAsksPerSecond = 30;
-    private readonly Dictionary<uint, (long Second, int Count)> _previewRate = [];
+    /// <summary>Asks a player may send per second, by kind (PreviewGeometry.cs).</summary>
+    private readonly PreviewRate _previewRate = new();
 
     /// <summary>Both sides: the preview's channel. Not required: a player without it joins as before and gets no preview.</summary>
     private void OpenPreviewChannel()
@@ -30,11 +29,13 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>Server, tick thread: an ask from a player's game (or the host's own, posted here).</summary>
     private void OnPreviewAsk(PreviewAsk m, EntityId player)
     {
-        if (player.IsNone || !IsServerSide || !PreviewRateOk(player)) return;
+        if (player.IsNone || !IsServerSide || !_previewRate.Allow(player.Value, m.Kind, Environment.TickCount64)) return;
         try
         {
-            if (m.Kind == PreviewAskKind.Zones) PreviewSend(player, ZonesNear(m.Seq, m.Point));
-            else PreviewSend(player, ProbeAt(m.Seq, m.Point, player));
+            if (m.Kind == PreviewAskKind.Probe) PreviewSend(player, ProbeAt(m.Seq, m.Point, player));
+            // only around the asking player's character (the preview asks around its crosshair or its pin): no scan of
+            // the world's bases from afar; the client keeps what it had and asks again
+            else if (PreviewGeometry.ZonesAllowed(AltarPosition(player), m.Point)) PreviewSend(player, ZonesNear(m.Seq, m.Point));
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException or ArgumentException)
         {
@@ -49,16 +50,6 @@ public sealed partial class MoreFlameAltarsMod
     }
 
     private bool _previewAskWarned;
-
-    private bool PreviewRateOk(EntityId player)
-    {
-        var second = Environment.TickCount64 / 1000;
-        if (_previewRate.Count > 512) _previewRate.Clear();  // players come and go; an entry is one second's count
-        var (at, count) = _previewRate.GetValueOrDefault(player.Value);
-        count = at == second ? count + 1 : 1;
-        _previewRate[player.Value] = (second, count);
-        return count <= PreviewAsksPerSecond;
-    }
 
     private void PreviewSend(EntityId player, PreviewZones m)
     {
@@ -155,17 +146,20 @@ public sealed partial class MoreFlameAltarsMod
             names.ToArray());
     }
 
-    /// <summary>The ground under a pinned spot and what the server can tell of it (tick thread).</summary>
+    /// <summary>The ground under a pinned spot and what the server can tell of it (tick thread). The ray goes only within
+    /// <see cref="PreviewGeometry.ProbeRadius"/> of the asking player's character.</summary>
     private PreviewProbe ProbeAt(uint seq, WorldPosition point, EntityId player)
     {
+        // a ground ray only near the asking player's character, and none where the server can't say where it is
+        var me = AltarPosition(player);
+        if (PreviewGeometry.ProbeRefusal(seq, point, me) is { } refused) return refused;
         const double Above = 30, Down = 60;  // a pinned altar moves at most 16 m: hills within 30 m up or down
         var r = Queries.GroundBelow(point with { Y = point.Y + Above }, Down);
         var ground = r.Ok && r.Hit is not null;
         var at = ground ? r.Hit!.Position : point;
-        var me = AltarPosition(player);
-        var distance = me is { } p ? (float)p.DistanceTo(at) : -1f;
+        var distance = (float)me!.Value.DistanceTo(at);
         var (altars, allowed) = AltarCountNow();
-        return new PreviewProbe(seq, ground, at, PreviewGeometry.Judge(ground, Math.Max(0, distance), altars, allowed), distance);
+        return new PreviewProbe(seq, ground, at, PreviewGeometry.Judge(ground, distance, altars, allowed), distance);
     }
 
     /// <summary>The world's Flame Altars now and the number its Flame level allows (as the window shows them), -1 unknown.</summary>
@@ -199,6 +193,7 @@ public sealed partial class MoreFlameAltarsMod
         return PreviewGeometry.GameSizes.ToArray();
     }
 
+    /// <summary>Where an entity (an altar, a player's character) is in the server's world; null when it can't be read.</summary>
     private static WorldPosition? AltarPosition(EntityId entity)
     {
         try { return World.Available ? World.Position(entity) : null; }
