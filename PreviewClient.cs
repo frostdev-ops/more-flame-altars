@@ -252,7 +252,7 @@ public sealed partial class MoreFlameAltarsMod
             SetPreviewSetting("previewOutlines", !cfg.PreviewOutlines, on => $"Nearby altars' outlines {(on ? "on" : "off")} ({Key(keys.Outlines)})");
         cfg = Cfg().Value;
 
-        var holding = Holding(now);
+        var holding = cfg.PlacementPreview ? Holding(now) : null;  // switched off: nothing of the player is read
         if (_pin is not null && (!cfg.PlacementPreview || holding == false))
             Unpin(cfg.PlacementPreview ? "You no longer hold a Flame Altar: the pin is gone." : null);
         if (_pin is not null && _pvDead) Unpin(null);  // died while pinned: the game's own view, for the respawn

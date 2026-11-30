@@ -120,8 +120,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
     public override void OnLoad()
     {
         OpenChannel();
-        OpenPreviewChannel();
-        if (Ui.Available && !Client.IsDedicatedServer) StartPreview();
+        StartPreviewParts();
         // OnBoot uses a separate instance, and already warned for this start's running setting.
         _buildAreaCapWarned = BuildAreaWarning(Cfg().Value.BuildArea).Length > 0;
         _observedSettings = Saved(Cfg());
@@ -163,6 +162,22 @@ public sealed partial class MoreFlameAltarsMod : Mod
                      (state.Issues.Count > 0 ? $": {state.Issues[0].Reason}" : "") +
                      "). It changes the game's data before the game starts, so it needs a restart after it is switched on " +
                      "or after its settings change.");
+    }
+
+    /// <summary>The placement preview's channel, and in a player's game its keys, its client tick and its drawing. A failure
+    /// here leaves the rest of the mod (the altar numbers, the window, the guards) as in 0.4.4.</summary>
+    private void StartPreviewParts()
+    {
+        try
+        {
+            OpenPreviewChannel();
+            if (Ui.Available && !Client.IsDedicatedServer) StartPreview();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Warn($"More Flame Altars: the placement preview is off in this start ({e.GetType().Name}: {e.Message}); " +
+                     "the rest of the mod works as before");
+        }
     }
 
     /// <summary>The hook's rules: this start's table was made with the running settings (what OnBoot read); the answer
