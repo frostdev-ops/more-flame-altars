@@ -1,4 +1,4 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.29.18">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.31.35">
   <!-- More Flame Altars: 16 Flame Altars at every Flame level, optionally more water sources and bigger build areas. One
        boot-time change of the game's balancing table (Mod.OnBoot, a ResourcePatchBlock): Kiln 0.2.0-dev.29.18 or later.
          dotnet build -t:KilnDeploy -p:KilnServer=<server folder>
