@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
-// The window in a player's game: opened by the server's answer to /altars. It shows the world's Flame level, altars and
+// The window in a player's game: opened by the server's answer to /altars, to the window key (Kiln menu > Keys, no key by
+// default) or to the pause menu's "Flame Altars" entry, for a player without the chat. It shows the world's Flame level, altars and
 // water sources, the build area, the numbers at every level, and the mod's settings; an admin can change the settings
 // (saved on the server; the window says when each applies) and the world's Flame level. It draws on the render thread
 // from the last state the server sent; every change goes to the server, which checks the permission and answers.
@@ -28,12 +29,106 @@ public sealed partial class MoreFlameAltarsMod
     private readonly object _uiLock = new();
     private bool _resetEdits;
     private uint _uiSession;
+    private long _openAskedAt;      // when the window key or the pause menu asked the server for the window; 0: no ask (_uiLock)
+    private uint _openAskedSession;
+
+    internal const string WindowKeyId = "more-flame-altars.window";
+
+    /// <summary>The window key has no key by default: the letters the game leaves free (G, K, T, Y) are taken by mods many
+    /// players run (Quick Deposit, Town Portals, Busy Hands), and a Kiln binding takes its key from the game and from them.
+    /// The pause menu's entry needs no key.</summary>
+    internal const string WindowKeyDefault = "None";
+
+    /// <summary>An ask for the window the server has not answered within this time opens nothing any more.</summary>
+    internal const long OpenAskMs = 10_000;
+
+    private KeyBinding? _windowKey;
 
     private void OpenWindow()
     {
         _booted = SettingIndex.Of(Cfg().Value);
         _window = Ui.Window("Flame Altars", Draw, new UiWindowOptions { StartOpen = false, Width = 580, Height = 720 });
+        if (!Client.IsDedicatedServer) StartWindowAccess();
     }
+
+    /// <summary>A player's game: the window without the chat (single-player has none). A key, rebindable in the Kiln menu's
+    /// Keys page (no key by default), and an entry in the game's pause menu (Kiln lists it under Kiln menu > Mods > Menu
+    /// entries when the pause menu has no room for it). Each failure leaves /altars as it was.</summary>
+    private void StartWindowAccess()
+    {
+        try
+        {
+            _windowKey = KeyBindings.Register(WindowKeyId, WindowKeyDefault, OnWindowKey,
+                "Flame Altars window: open it, as /altars does (again: close it)", PreviewCategory);
+            _windowKey.Enabled = WindowKeyLive(ScreenNow());
+            Ui.Screens.Changed += OnScreenForWindowKey;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Warn($"More Flame Altars: no key for the Flame Altars window in this start ({e.GetType().Name}: {e.Message}); /altars opens it");
+        }
+        try
+        {
+            if (Ui.Menus.Add(MenuLocation.PauseMenu, "Flame Altars", AskWindow) is null)
+                Log.Info("More Flame Altars: the game's pause menu takes no entries on this build; /altars or the window key opens the window");
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            Log.Warn($"More Flame Altars: no pause menu entry for the Flame Altars window in this start ({e.GetType().Name}: {e.Message}); /altars opens it");
+        }
+    }
+
+    private static ScreenKind ScreenNow() => Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
+
+    /// <summary>The window key works in play (the HUD, a screen Kiln does not know, none known), as the placement preview's
+    /// pinned keys do: not in the text chat, whose keys are the player's typing, nor in a menu.</summary>
+    internal static bool WindowKeyLive(ScreenKind screen) => PinKeysLive(screen);
+
+    /// <summary>The game's UI thread: the key is off while the chat or a menu is up, so it stays theirs.</summary>
+    private void OnScreenForWindowKey(GameScreen before, GameScreen now)
+    {
+        if (_windowKey is { } key) key.Enabled = WindowKeyLive(now.Kind);
+    }
+
+    /// <summary>The window key (the game's main thread): opens the window as /altars does; again, closes it.</summary>
+    private void OnWindowKey()
+    {
+        if (!WindowKeyLive(ScreenNow())) return;  // the chat or a menu came up before the key was switched off
+        if (_window is { Open: true } w)
+        {
+            w.Hide();
+            return;
+        }
+        AskWindow();
+    }
+
+    /// <summary>The window key and the pause menu's entry: ask the server for the window, the same answer /altars gets
+    /// (on a world this game hosts, its own server part answers). A 0.5.0 server answers this ask as a plain Refresh:
+    /// the window opens here when that state comes (<see cref="TakeOpenAsk"/>).</summary>
+    private void AskWindow()
+    {
+        if (_window is null || _window.Open || !Client.InGame || Client.LocalPlayer.IsNone) return;
+        lock (_uiLock)
+        {
+            _openAskedAt = Environment.TickCount64;
+            _openAskedSession = Client.ClientWorldSession;
+        }
+        if (Send(AltarsAction.Refresh, level: AltarsRequest.OpenWindow)) return;
+        lock (_uiLock) _openAskedAt = 0;
+        Hud.Toast("The Flame Altars window needs More Flame Altars on the server too.", ToastKind.Warning);
+    }
+
+    /// <summary>Whether this state answers this game's own ask for the window; the ask is used up by the first state after it.</summary>
+    private bool TakeOpenAsk()
+    {
+        var at = _openAskedAt;
+        _openAskedAt = 0;
+        return OpenAskLive(at, Environment.TickCount64, _openAskedSession, Client.ClientWorldSession);
+    }
+
+    /// <summary>An ask for the window still opens it: made, in this world, less than <see cref="OpenAskMs"/> ago.</summary>
+    internal static bool OpenAskLive(long askedAt, long now, uint askedSession, uint session) =>
+        askedAt != 0 && now - askedAt is >= 0 and < OpenAskMs && askedSession == session;
 
     /// <summary>Client: a new state from the server (main thread).</summary>
     private void OnState(AltarsState s)
@@ -43,7 +138,8 @@ public sealed partial class MoreFlameAltarsMod
 
     private void ApplyState(AltarsState s)
     {
-        var first = _state is null || s.Open || _resetEdits;
+        var open = TakeOpenAsk() | s.Open;  // the ask is used up either way
+        var first = _state is null || open || _resetEdits;
         _uiSession = Client.ClientWorldSession;
         _state = s;
         if (first)
@@ -53,7 +149,7 @@ public sealed partial class MoreFlameAltarsMod
             _flameEdit = s.FlameLevel;
             _flameSure = false;
         }
-        if (s.Open && _window is not null)
+        if (open && _window is not null)
         {
             _result = "";
             _window.Show();
@@ -84,10 +180,13 @@ public sealed partial class MoreFlameAltarsMod
             _flameSure = false;
             _resetEdits = false;
             _result = "";
+            _openAskedAt = 0;
         }
     }
 
-    private void Send(AltarsAction action, int[]? settings = null, int level = 0)
+    /// <summary>To the server (a joined game), or to this game's own server part (a world it hosts). False when the
+    /// server did not take it.</summary>
+    private bool Send(AltarsAction action, int[]? settings = null, int level = 0)
     {
         var request = new AltarsRequest(action, settings ?? new int[SettingIndex.Count], level);
         if (Client.IsHosting && !Client.LocalPlayer.IsNone)
@@ -98,13 +197,15 @@ public sealed partial class MoreFlameAltarsMod
             {
                 if (IsLocalHost(player) && session == Client.ServerWorldSession) OnRequest(request, player);
             });
-            return;
+            return true;
         }
         if (_ch is null || !_ch.SendToServer(request))
         {
             _resultOk = false;
             _result = "The server did not take the request (not connected to a server with More Flame Altars).";
+            return false;
         }
+        return true;
     }
 
     private void Draw(UiDraw ui)

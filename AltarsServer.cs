@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
-// The server's part of the management window: the /altars command, the state it sends, and the actions it takes for a
-// player who may manage (more-flame-altars.manage, admins by default). On a world a player hosts this runs in their game.
+// The server's part of the management window: the /altars command (and the same answer to the window key and the pause
+// menu's entry, AltarsRequest.OpensWindow), the state it sends, and the actions it takes for a player who may manage
+// (more-flame-altars.manage, admins by default). On a world a player hosts this runs in their game.
 using Kiln;
 using System.Text.Json;
 
@@ -324,7 +325,8 @@ public sealed partial class MoreFlameAltarsMod
     {
         if (m.Action == AltarsAction.Refresh)
         {
-            SendState(player);
+            // the window key or the pause menu's entry: the same answer as /altars (anyone may look; CanManage says who may change)
+            SendState(player, open: m.OpensWindow);
             return;
         }
         if (!Permissions.Has(player, ManageNode))

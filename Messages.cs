@@ -2,8 +2,10 @@
 // The messages between the server's part of the mod and the window in a player's game (channel "more-flame-altars:ui").
 // Registered in the same order on both sides: AltarsState 0, AltarsRequest 1, AltarsResult 2, AltarsLimits 3. Channel
 // version 4 since 0.4.0 (buildArea in the settings, the build area at each altar level in AltarsState); version 3 was
-// 0.3.0 (mergeBases). 0.4.1 to 0.5.0 keep this wire format: Note carries the cap warning and, since 0.4.4, what the bases of a
-// world with more than 16 altar zones are (merged or the game's 16); build-area sides are capped (239 m since 0.4.2).
+// 0.3.0 (mergeBases). 0.4.1 to 0.5.1 keep this wire format: Note carries the cap warning and, since 0.4.4, what the bases of a
+// world with more than 16 altar zones are (merged or the game's 16); build-area sides are capped (239 m since 0.4.2). Since
+// 0.5.1 a Refresh with FlameLevel 1 (AltarsRequest.OpenWindow) asks for the window as /altars does; older servers read no
+// FlameLevel on a Refresh and answer it as a plain one.
 using Kiln;
 
 namespace MoreFlameAltars;
@@ -101,7 +103,8 @@ public sealed record AltarsState(
 
 public enum AltarsAction : byte
 {
-    /// <summary>Send the state again.</summary>
+    /// <summary>Send the state again. With <see cref="AltarsRequest.OpenWindow"/> as the level (0.5.1): and open the window,
+    /// as /altars does.</summary>
     Refresh = 0,
     /// <summary>Write the settings into the server's file (most apply at its next start; see the window).</summary>
     SaveSettings = 1,
@@ -112,6 +115,15 @@ public enum AltarsAction : byte
 /// <summary>Client to server: an action from the window.</summary>
 public sealed record AltarsRequest(AltarsAction Action, int[] Settings, int FlameLevel) : INetMessage<AltarsRequest>
 {
+    /// <summary>The level of a <see cref="AltarsAction.Refresh"/> that asks for the window, as /altars does (0.5.1: the
+    /// window key and the pause menu's entry). The window's own Refresh sends 0. Not a new action: a 0.5.0 server refuses
+    /// an action it does not know to a player who may not manage ("Only admins may change this") and answers an admin
+    /// nothing, but it answers every Refresh with the state, which then opens the window in the game that asked.</summary>
+    public const int OpenWindow = 1;
+
+    /// <summary>A Refresh that asks for the window.</summary>
+    public bool OpensWindow => Action == AltarsAction.Refresh && FlameLevel == OpenWindow;
+
     public void Encode(NetWriter w)
     {
         w.Byte((byte)Action).Int32(FlameLevel);

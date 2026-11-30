@@ -683,6 +683,81 @@ RunPath("the preview's server answer without a world", () =>
         "a probe for a player whose position is unknown: no ground ray, the answer unknown");
 });
 
+// 0.5.1: the window without the chat (a single-player game has none). The window key and the pause menu's entry ask
+// with a Refresh whose level is AltarsRequest.OpenWindow: the server answers as /altars does, and a 0.5.0 server, which
+// reads no level on a Refresh, answers with the plain state, which opens the window in the game that asked.
+RunPath("the window without the chat", () =>
+{
+    byte[] Wire(AltarsRequest message)
+    {
+        var writer = new NetWriter();
+        message.Encode(writer);
+        return writer.WrittenSpan.ToArray();
+    }
+    AltarsRequest Request(AltarsRequest message)
+    {
+        var bytes = Wire(message);
+        var reader = new NetReader(bytes);
+        return AltarsRequest.Decode(ref reader);
+    }
+    var none = new int[SettingIndex.Count];
+    var ask = new AltarsRequest(AltarsAction.Refresh, none, AltarsRequest.OpenWindow);
+    var plain = new AltarsRequest(AltarsAction.Refresh, none, 0);  // the window's own Refresh button, 0.4.0 to 0.5.1
+    Check(Request(ask) is { Action: AltarsAction.Refresh, OpensWindow: true }, "the ask for the window is a Refresh that survives the wire");
+    Check(!Request(plain).OpensWindow, "the window's own Refresh (a 0.5.0 player's too) never opens it");
+    Check(!new AltarsRequest(AltarsAction.SetFlameLevel, none, 1).OpensWindow && !new AltarsRequest(AltarsAction.SaveSettings, none, 1).OpensWindow,
+        "only a Refresh asks for the window: Flame level 1 stays a Flame level");
+    var askBytes = Wire(ask);
+    var plainBytes = Wire(plain);
+    Check(askBytes.Length == plainBytes.Length && askBytes[0] == (byte)AltarsAction.Refresh &&
+          askBytes.AsSpan(5).SequenceEqual(plainBytes.AsSpan(5)) && !askBytes.AsSpan(1, 4).SequenceEqual(plainBytes.AsSpan(1, 4)),
+        "on the wire the ask is a Refresh like 0.5.0's, its level aside (no new action: a 0.5.0 server refuses an unknown one to players)");
+
+    // the game that asked: the state a 0.5.0 server sends back (Open false) opens the window there, and nothing else does
+    var w = (UiWindow)Activator.CreateInstance(typeof(UiWindow), instance, null,
+        ["offline-ask", (Action<UiDraw>)(_ => { }), new UiWindowOptions { StartOpen = false }, null], null)!;
+    var mod = new MoreFlameAltarsMod();
+    modType.GetField("_window", instance)!.SetValue(mod, w);
+    var askedAt = modType.GetField("_openAskedAt", instance)!;
+    var askedSession = modType.GetField("_openAskedSession", instance)!;
+    void Asked(long ago, uint session)
+    {
+        askedAt.SetValue(mod, Environment.TickCount64 - ago);
+        askedSession.SetValue(mod, session);
+    }
+    var here = Client.ClientWorldSession;
+    Call(mod, "OnState", Snapshot(16));
+    Check(!w.Open, "a plain state (a Refresh, a save's answer) opens no window");
+    Asked(0, here);
+    Call(mod, "OnState", Snapshot(16));
+    Check(w.Open && (long)askedAt.GetValue(mod)! == 0, "the plain state that answers the ask opens the window, and uses the ask up");
+    w.Hide();
+    Call(mod, "OnState", Snapshot(12));
+    Check(!w.Open, "a later state does not open it again");
+    Asked(MoreFlameAltarsMod.OpenAskMs + 1, here);
+    Call(mod, "OnState", Snapshot(16));
+    Check(!w.Open && (long)askedAt.GetValue(mod)! == 0, "an ask the server left unanswered for 10 s opens nothing, and is gone");
+    Asked(0, here + 1);
+    Call(mod, "OnState", Snapshot(16));
+    Check(!w.Open, "an ask made in another world opens nothing");
+    Call(mod, "OnState", Snapshot(16) with { Open = true });
+    Check(w.Open, "the server's own open (/altars, a 0.5.1 server's answer to the ask) opens it without an ask");
+    Asked(0, here);
+    Call(mod, "ResetWindow");
+    Check(!w.Open && (long)askedAt.GetValue(mod)! == 0, "leaving the server drops a waiting ask");
+    Check(!MoreFlameAltarsMod.OpenAskLive(0, 5, here, here) && MoreFlameAltarsMod.OpenAskLive(5, 5, here, here) &&
+          !MoreFlameAltarsMod.OpenAskLive(10, 5, here, here), "no ask, an ask made now, a time from the future");
+
+    // the key: rebindable, no key by default (the free letters are other mods' keys), only in play like the pinned keys
+    Check(KeyChord.TryParse(MoreFlameAltarsMod.WindowKeyDefault, out var chord) && chord.IsNone, "the window key has no key by default");
+    Check(MoreFlameAltarsMod.WindowKeyId.StartsWith("more-flame-altars.", StringComparison.Ordinal) &&
+          !MoreFlameAltarsMod.WindowKeyId.StartsWith("more-flame-altars.preview.", StringComparison.Ordinal),
+        "the window key has an id of its own, apart from the preview's keys");
+    foreach (var kind in Enum.GetValues<ScreenKind>())
+        Check(MoreFlameAltarsMod.WindowKeyLive(kind) == (kind is ScreenKind.InGame or ScreenKind.Other or ScreenKind.None),
+            $"the window key in {kind}: only in play, never in the chat or a menu");
+});
+
 if (failures.Count > 0)
 {
     foreach (var f in failures) Console.WriteLine("FAILED " + f);
