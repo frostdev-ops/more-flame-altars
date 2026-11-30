@@ -183,6 +183,27 @@ internal static class PreviewChecks
         Check(view.Pin.X == 100 && view.Pin.Z == 200 && view.PanX == 0 && view.ZoomLevel == 1, "reset: back where it was pinned, first level");
         Check(!new PinView(new WorldPosition(0, 0, 0), sizes).Move(double.NaN, 0, 1), "a NaN move is refused");
 
+        // ---- the view from above's lease: what to let go of after an answer, so the game's own view always comes back
+        var held = new CameraLease(11, CameraEndpoint.Local, new EntityId(5), 1);
+        var other = new CameraLease(12, CameraEndpoint.Local, new EntityId(5), 1);
+        CameraResult Answer(bool ok, CameraLease lease, CameraReason why = CameraReason.None, bool may = false) =>
+            new(ok, ok ? null : "no", why, lease, 1, ok ? CameraCommitScope.ClientFrame : CameraCommitScope.None, may);
+        Check(MoreFlameAltarsMod.LeaseToEnd(held, Answer(true, held)) is null && MoreFlameAltarsMod.LeaseToEnd(null, Answer(true, held)) is null,
+            "an applied request or update: nothing to let go of");
+        Check(MoreFlameAltarsMod.LeaseToEnd(held, Answer(false, held, CameraReason.FrameFault)) == held,
+            "a refused update leaves the lease showing its last view: it is ended (else the view stays from above until the lease runs out)");
+        Check(MoreFlameAltarsMod.LeaseToEnd(held, null) == held, "an update whose task faulted: the lease is ended too");
+        Check(MoreFlameAltarsMod.LeaseToEnd(null, Answer(false, other, CameraReason.TransportTimeout, may: true)) == other,
+            "a refused first request that may have shown: its lease is ended");
+        Check(MoreFlameAltarsMod.LeaseToEnd(null, Answer(false, default, CameraReason.Busy)) is null, "a refused first request that never showed: nothing to end");
+        Check(MoreFlameAltarsMod.CameraRetries(CameraReason.RateLimit) && MoreFlameAltarsMod.CameraRetries(CameraReason.SnapshotBusy) &&
+              !MoreFlameAltarsMod.CameraRetries(CameraReason.Busy) && !MoreFlameAltarsMod.CameraRetries(CameraReason.FrameFault),
+            "only a full queue or a snapshot being written is asked again; any other refusal falls back to the normal view");
+        Check(new[] { CameraReason.Busy, CameraReason.FrameFault, CameraReason.SnapshotStale, CameraReason.Bounds }
+                  .All(r => MoreFlameAltarsMod.CameraWords(r) is { Length: > 0 } w && !w.Contains(r.ToString())) &&
+              Enum.GetValues<CameraEndReason>().All(r => !MoreFlameAltarsMod.CameraEndWords(r).Contains(r.ToString())),
+            "why the view from above stopped, in words (no raw names on screen)");
+
         // ---- dashes and directions
         Span<(float A, float B)> dashes = stackalloc (float, float)[64];
         var count = PreviewGeometry.Dashes(10, 1, 32, 0, dashes);

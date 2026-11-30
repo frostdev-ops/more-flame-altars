@@ -189,7 +189,7 @@ public sealed partial class MoreFlameAltarsMod
             _pvLease = null;
             if (_pin is null) return;
             _pvCamFailed = true;
-            _pvCamWhy = c.Reason ?? c.EndReason.ToString();
+            _pvCamWhy = CameraEndWords(c.EndReason);
         });
     }
 
@@ -502,6 +502,9 @@ public sealed partial class MoreFlameAltarsMod
         try { task = _pvLease is { } lease ? Camera.Update(lease, request, CameraUpdateTiming.Restart) : Camera.SetLocal(request); }
         catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException)
         {
+            // the pin goes on in the normal view: the lease's last view from above must not stay
+            if (_pvLease is { } held) EndCamera(held);
+            _pvLease = null;
             _pvCamFailed = true;
             _pvCamWhy = e.Message;
             return;
@@ -510,16 +513,17 @@ public sealed partial class MoreFlameAltarsMod
         _pvCamRev = pin.CameraRevision;
         _pvCamAt = now;
         var gen = _pvPinGen;
-        task.ContinueWith(t => Client.Post(() => CameraDone(gen, t)), TaskContinuationOptions.ExecuteSynchronously);
+        var prior = _pvLease;
+        task.ContinueWith(t => Client.Post(() => CameraDone(gen, prior, t)), TaskContinuationOptions.ExecuteSynchronously);
     }
 
-    private void CameraDone(int gen, Task<CameraResult> t)
+    private void CameraDone(int gen, CameraLease? prior, Task<CameraResult> t)
     {
         var r = t.IsCompletedSuccessfully ? t.Result : null;
         if (gen != _pvPinGen)
         {
-            // unpinned (or pinned again) while the request was out: let go of what it got
-            if (r is { Ok: true } && (_pvLease is null || _pvLease != r.Lease)) EndCamera(r.Lease);
+            // unpinned (or pinned again) while the request was out: let go of what it got, or may have shown
+            if (r is { Ok: true } or { MayHaveApplied: true } && r.Lease.Value != 0 && _pvLease != r.Lease) EndCamera(r.Lease);
             return;
         }
         _pvCamBusy = false;
@@ -528,10 +532,54 @@ public sealed partial class MoreFlameAltarsMod
             _pvLease = r.Lease;
             return;
         }
+        if (prior is not null && r is not null && CameraRetries(r.ReasonCode))
+        {
+            // a full request queue, a snapshot being written: the lease stands as it was; the same view is asked again soon
+            _pvCamRev = -2;
+            _pvCamAt = Environment.TickCount64 + 250;
+            return;
+        }
+        // a refused update leaves the lease showing its last view, a refused first request may have shown: let go of it,
+        // so the game's own view comes back now (and the unpin has nothing left to end)
+        if (LeaseToEnd(prior, r) is { } stale) EndCamera(stale);
         _pvLease = null;
         _pvCamFailed = true;
-        _pvCamWhy = r?.Reason ?? t.Exception?.GetBaseException().Message ?? "no answer";
+        _pvCamWhy = r is not null ? CameraWords(r.ReasonCode) : "Kiln's camera did not answer";
     }
+
+    /// <summary>The lease to end after a camera answer (any thread; pure): none after an applied request or update; after
+    /// a refusal or a fault the lease that was updated (a refused update leaves it as it was), else the lease of a first
+    /// request that may have shown.</summary>
+    internal static CameraLease? LeaseToEnd(CameraLease? prior, CameraResult? r)
+    {
+        if (r is { Ok: true }) return prior is { } p && p != r.Lease ? p : null;
+        if (prior is { } held) return held;
+        return r is { MayHaveApplied: true } && r.Lease.Value != 0 ? r.Lease : null;
+    }
+
+    /// <summary>A refusal the same update is sent again for: the moment passes by itself.</summary>
+    internal static bool CameraRetries(CameraReason why) => why is CameraReason.RateLimit or CameraReason.SnapshotBusy;
+
+    /// <summary>Why a camera request was refused, for the hint (Kiln's own reason texts are for logs).</summary>
+    internal static string CameraWords(CameraReason why) => why switch
+    {
+        CameraReason.Busy or CameraReason.ResourceBusy => "another mod holds the camera",
+        CameraReason.NoCameraFrame or CameraReason.SnapshotStale or CameraReason.FrameFault => "the game did not draw it",
+        CameraReason.ClientCapability or CameraReason.RequiresKilnClient => "Kiln's camera can't do this here",
+        CameraReason.StaleWorld => "the world changed",
+        _ => "Kiln's camera refused it",
+    };
+
+    /// <summary>Why a lease of the view from above ended, for the hint.</summary>
+    internal static string CameraEndWords(CameraEndReason why) => why switch
+    {
+        CameraEndReason.Superseded => "another mod's camera took over",
+        CameraEndReason.Expired => "its time ran out",
+        CameraEndReason.CapabilityLost or CameraEndReason.SafetyRejected => "Kiln's camera stopped it",
+        CameraEndReason.OwnerRetired => "the mod was unloaded",
+        CameraEndReason.WorldStopped or CameraEndReason.PlayerLeft or CameraEndReason.PeerDisconnected => "the world stopped",
+        _ => "Kiln's camera let it go",
+    };
 
     // ------------------------------------------------------------------------------------------- placing
 
