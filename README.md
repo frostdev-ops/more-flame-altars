@@ -3,10 +3,12 @@
 ![More Flame Altars](art/nexus_banner_1920x480.png)
 
 More Flame Altars (bases) for your world, from the first Flame level on. Optionally more water sources, and bigger
-build areas around every altar.
+build areas around every altar. And a placement preview: while you place an altar, see its build area, its neighbours'
+areas and whether it would merge with their base, then pin it and look from above.
 
-> **Which version?** This README describes 0.4.4, which needs Kiln 0.2.0-dev.29.18 or later. On Kiln 0.2.0-dev.28 to
-> 0.2.0-dev.29.17, use **0.3.0** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no build
+> **Which version?** This README describes 0.5.0, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
+> 0.2.0-dev.31.34, use **0.4.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no
+> placement preview). On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
 > [0.1.0, for Kiln 0.2.0-dev.27](#010-for-kiln-020-dev27)).
 
@@ -26,7 +28,7 @@ as the game's; every side is capped at **239 m**, so levels 4-5 stop growing at 
 
 ## Needs
 
-Kiln 0.2.0-dev.29.18 or later (mod API 0.2.10), on the server and on every player's game: the game reads these numbers
+Kiln 0.2.0-dev.31.35 or later (mod API 0.2.32), on the server and on every player's game: the game reads these numbers
 on both sides, so a player without the mod would see and be held to the game's own numbers. Kiln's modpack hands the
 mod to players who join a Kiln server, and a player's game loads it with no extra setting, on a world you host and when
 you join a server that runs it. (A `"preview"` line in `kiln/kiln.json` from Kiln 0.2.0-dev.28 is no longer needed;
@@ -55,6 +57,8 @@ area always wait for the next start.
 | `beyondSixteen` | false | **Experimental, may crash your game.** Allows more than 16 Flame Altars, up to 128. See below. |
 | `mergeBases` | true | **Experimental**, only with `beyondSixteen`. With more than 16 altar zones in the world, all altars become one base, so altars past 16 are real base area. Off: altars past 16 are build-only. See below. |
 | `buildArea` | 100 | Every Flame Altar's build area, in percent of the game's (100 to 200), with each side capped at 239 m. Levels 4-5 stop growing at 149%. 100 keeps the game's sizes. See [Bigger build areas](#bigger-build-areas). |
+| `placementPreview` | true | Your game only, applies at once. The [placement preview](#placement-preview) while you hold a Flame Altar. `Ctrl+F5` switches it. |
+| `previewOutlines` | true | Your game only, applies at once. The preview's outlines and names of the altars near it. `Shift+F5` switches it. |
 
 A level never gets less than the game gives it. With every setting at its lowest the mod changes nothing.
 
@@ -93,6 +97,57 @@ The window, `/altars` console output and a once-per-start log warning explain th
   nothing you built stands outside the smaller areas.
 - **Every player needs the mod with the same setting.** The setting changes the game's table on each side; a player's
   game started with other settings warns in `/altars`.
+
+## Placement preview
+
+While you hold a Flame Altar to place it, the mod shows where its build area would be and what it would do to your
+bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`).
+
+- **Where you aim:** the new altar's build area at its first level, as a box around the spot under your crosshair, and
+  the build areas of the altars near it as dashed outlines, each with the name you gave its altar (else "Flame Altar"),
+  its size, its level and its distance. `Shift+F5` switches the outlines and names (`previewOutlines`).
+- **The hint** at the bottom of the screen: "Separate base", "Would merge with LakeShire into one base", "Would join
+  LakeShire and Hollow into one base", or "At the edge of LakeShire: may merge" within 1.5 m of touching (the exact
+  spot the game snaps to decides). The second line says whether an upgrade would reach another base ("Upgraded to altar
+  level 3, it would also merge with LakeShire") or how far the nearest base is. Altars whose areas touch or overlap are
+  one base in the game; with `mergeBases` and more than 16 altar zones every altar is one base, and the hint says so.
+  An unnamed base is named by where it lies ("the base 85 m north-east").
+- **Pin it and look from above:** `F5` (controller: the right stick pressed) holds the spot and moves the view straight
+  above it. Only the picture moves: your character and the game's own camera stay where they are. You see the starting
+  area and the area of every upgrade level (2 to 5) with their sizes, the nearby altars, and the circle the altar may
+  move in (16 m). Moving the altar leaves the view where it is; the altar sits on the ground the server finds under it,
+  on hills too, and the hint and the colours follow it: blue a base of its own, amber a merge, red where it can't go (no
+  ground, out of your reach, or the world's altar limit).
+- **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
+  so the game's placement checks apply as for your own click (overlap stays allowed wherever the game allows it). `Esc`,
+  a right click, `B` or `F5` cancel. A toast says whether the altar was placed or the game refused the spot.
+- **Planning only:** the upgrade outlines show sizes; nothing is upgraded, protected, paid or counted.
+- **Multiplayer and dedicated servers:** the zones, names, sizes, the ground and the altar count come from the server's
+  part of the mod, so a joined player sees what the server will decide. A server without More Flame Altars 0.5.0 sends
+  none: the preview then shows only the new altar's area and says so. It uses a channel of its own, so players with
+  0.4.4 keep joining a 0.5.0 server (and the other way round) as before, without the preview.
+
+| Pinned | Keyboard and mouse | Controller |
+|---|---|---|
+| Pin, unpin | `F5` | right stick pressed (`RS`) |
+| Move the altar | `W` `A` `S` `D` | d-pad |
+| Pan the view | arrow keys | right stick |
+| Zoom | wheel | the level steps (`LB` / `RB`) |
+| Fit the next smaller / larger level's area | `PageUp` / `PageDown` | `LB` / `RB` |
+| Place | `Space` or left click | `A` |
+| Back to where it was pinned | `Backspace` | `X` |
+| Outlines and names on or off | `Shift+F5` | `Y` |
+| Cancel | `Esc`, right click or `F5` | `B` |
+
+Every key can be changed in the Kiln menu's **Keys** page (`More Flame Altars`), except the clicks and `Esc`. The keys
+of a pinned altar only work while it is pinned, so in play `W`, `Space` and the rest are the game's as always.
+
+What it can't do yet, and why: the outline follows the spot under the crosshair, not the game's own placement ghost
+(Kiln can't read the ghost yet), so at a base's edge the exact spot can differ by a little; and "can go here" covers the
+ground, your reach and the altar limit, while the game checks the rest when you place. The view from above needs Kiln's
+local camera (`camera.local_pose`, `camera.rendered_snapshot`), placing from the pin Kiln's building input
+(`client.building_input`); where one of them is off on a game build, that part stays off and the hint says why. The map
+shows no outlines (Kiln can't draw shapes on the game's map yet).
 
 ## More than 16 altars (experimental)
 
@@ -193,6 +248,17 @@ rewrite the game's files or your save: remove the mod and the next start has the
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.0, offline only (`tests/Offline`, 4180 checks; no lab, no real game). The merge prediction: zones that touch count
+as one base, a centimetre apart does not, the 1.5 m edge, two bases joined, the first upgrade level that reaches a
+base, abandoned altars, `mergeBases`' one base, the server's sizes or the game's own; the game's grouping of a chain of
+touching zones; a zone's centre relative to its altar; the view from above (fitted heights, zoom steps and the wheel
+within their bounds, the altar's moves held within 16 m, the view not following them, the pan bound, reset); dashes,
+screen directions and the hint texts; the preview channel's messages (round trips, and every refusal: sizes, counts,
+offsets, unknown kinds, names cut at a character); the preview's settings never on the window's wire; the server's
+answer with no world to read. **Not seen in a real game:** everything on screen (the outlines, the hint, the view from
+above, the keys and the controller), the held-altar detection, placing through the building input, and the server's
+zones and ground answers on a dedicated server.
 
 0.4.4, statically and offline only (no lab, no real game). Statically, on the client exe (build 26430625): the
 base menu fill (0x31a240) puts every altar in the base the game's base query answers for its position, into a list
@@ -323,6 +389,12 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.0**: the placement preview (see [Placement preview](#placement-preview)): while you hold a Flame Altar, its
+  build area, the nearby altars' areas with their names, and whether it would be a separate base or merge with one
+  (also after an upgrade, HadToRegister's idea); `F5` pins it and looks from above, with every upgrade level's area,
+  zoom steps, panning and moving the altar on the ground, and places it through the game's own placement; keyboard,
+  mouse and controller. Needs Kiln 0.2.0-dev.31.35. Placement preview idea from Flame Altar Placement Preview
+  (Nexus 414).
 - **0.4.4**: no more game crash when one base holds more than 32 Flame Altars. A player's game keeps each base's
   altars for its base menus in a list with room for 32 and stops when a 33rd is added: a merged world crashed every
   player's game at its 33rd altar zone (0.3.0 to 0.4.3 gave that list room of the mod's own, and the game's copies of
@@ -382,7 +454,7 @@ To make its zip: `mkdir -p dist && (cd eml && zip -r ../dist/more-flame-altars-0
 ## Development
 
 ```sh
-ln -s ~/Kiln-release/kiln-0.2.0-dev.29.18/sdk kiln-sdk     # the SDK (its .nupkg files)
+ln -s <Kiln 0.2.0-dev.31.35 release>/sdk kiln-sdk     # the SDK (its .nupkg files)
 dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/
 # managed regression checks; no game server needed
 /mnt/Dongus/kiln-wave/tools/slot dotnet run --project tests/Offline -c Release
@@ -401,6 +473,9 @@ generator; `art/source/generation_prompts.json` has the prompts).
 `mergeBases` uses the technique of XHL's "XHL-Unlimited-Flame-Altars" 2.1.0 (MIT): a larger zone list for the game's
 base system, all zones as one base, and the game's base queries answered from the zone list. We read XHL's mod
 statically to learn it; More Flame Altars ships none of its code. Thank you, XHL.
+
+Placement preview idea from Flame Altar Placement Preview (Nexus 414): its feature list, not its files (we never opened
+them); our design, code and texts are our own. The merge hint was HadToRegister's idea.
 
 ## License
 

@@ -1,6 +1,6 @@
 <Project Sdk="Kiln.Sdk/0.2.0-dev.31.35">
   <!-- More Flame Altars: 16 Flame Altars at every Flame level, optionally more water sources and bigger build areas. One
-       boot-time change of the game's balancing table (Mod.OnBoot, a ResourcePatchBlock): Kiln 0.2.0-dev.29.18 or later.
+       boot-time change of the game's balancing table (Mod.OnBoot, a ResourcePatchBlock), and a placement preview: Kiln 0.2.0-dev.31.35 or later.
          dotnet build -t:KilnDeploy -p:KilnServer=<server folder>
          dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (the zip the launcher's Library imports)
        KilnBoot writes "boot": true into the generated kiln.mod.json: the mod's OnBoot runs before the game reads its data.
@@ -8,8 +8,8 @@
   <PropertyGroup>
     <KilnModId>more-flame-altars</KilnModId>
     <KilnModName>More Flame Altars</KilnModName>
-    <Version>0.4.4</Version>
-    <Description>16 Flame Altars at every Flame level, where the game gives a new world 2 and reaches 16 only at Flame level 11. The number is a setting; up to 128 (experimental), optionally as one merged base past 16 zones. Bigger build areas around every altar, up to twice the game's size with each side capped at 239 m.</Description>
+    <Version>0.5.0</Version>
+    <Description>16 Flame Altars at every Flame level, where the game gives a new world 2 and reaches 16 only at Flame level 11. The number is a setting; up to 128 (experimental), optionally as one merged base past 16 zones. Bigger build areas around every altar, up to twice the game's size with each side capped at 239 m. A placement preview: a new altar's build area and whether it would merge with a base, pinned and seen from above.</Description>
     <Authors>Frostdev</Authors>
     <AssemblyName>MoreFlameAltars</AssemblyName>
     <RootNamespace>MoreFlameAltars</RootNamespace>

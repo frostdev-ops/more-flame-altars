@@ -2,7 +2,7 @@
 // The messages between the server's part of the mod and the window in a player's game (channel "more-flame-altars:ui").
 // Registered in the same order on both sides: AltarsState 0, AltarsRequest 1, AltarsResult 2, AltarsLimits 3. Channel
 // version 4 since 0.4.0 (buildArea in the settings, the build area at each altar level in AltarsState); version 3 was
-// 0.3.0 (mergeBases). 0.4.1 to 0.4.4 keep this wire format: Note carries the cap warning and, since 0.4.4, what the bases of a
+// 0.3.0 (mergeBases). 0.4.1 to 0.5.0 keep this wire format: Note carries the cap warning and, since 0.4.4, what the bases of a
 // world with more than 16 altar zones are (merged or the game's 16); build-area sides are capped (239 m since 0.4.2).
 using Kiln;
 
