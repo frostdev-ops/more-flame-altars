@@ -113,15 +113,23 @@ default**, up to 64 m.
   game holds its length within 7 to 31 m, measured from near the camera, not from your character), so with the
   default you can place an altar wherever your crosshair finds the ground, up to about 31 m.
 - **From the pin** ([placement preview](#placement-preview), `F5`): the pinned altar can be farther than your
-  crosshair reaches, up to the reach less half a metre (31.5 m with 32). The default leaves room to move a pinned
-  altar its full 16 m from a spot up to 15 m away. The hint shows how far it is ("20.3 of 31.5 m from you") and turns
-  red past it.
+  crosshair reaches, up to the reach less half a metre (31.5 m with 32). The hint shows how far it is ("20.3 of
+  31.5 m from you") and turns red past it. A pin moves at most 16 m from where you pinned it, so the default leaves
+  room for that full move away from you only from a spot up to 15 m away: pinned farther out (the crosshair reaches
+  31 m), moving it away from you turns it red past 31.5 m, and it is not placed there. A pin starts within the
+  crosshair's 31 m and moves at most 16 m, so it reaches about 47 m from you at most: a reach above about 48 m adds
+  nothing for it.
 - **On a server, the server's value decides** what it places, and its players' previews use it. Every player's own
   game sets its own cursor from its own `placeReach` at its start, so set the same in every player's game: a player
   whose game has a shorter reach cannot aim as far, one with a longer reach sees a spot the server then refuses. The
-  preview's hint and the `/altars` window say when your game's reach is not the server's. A server with More Flame
+  preview's hint and the `/altars` window say when your game's reach is not the server's. Kiln also compares the two
+  at the join, as for `buildArea`: another `placeReach` than the server's gives the warning "boot content of More
+  Flame Altars ... differs" (a server with `"modSync": "refuse"` turns that player away). A server with More Flame
   Altars older than 0.5.2 places within the game's 8 m, and a 0.5.2 game's preview uses that 8 m there.
 - **8** keeps the game's own reach (the mod then leaves the item alone).
+- **Another mod that changes the Flame Altar's reach** through Kiln (a resource patch of the same item's
+  `maxDistance`): Kiln does not combine two mods' changes of one field, and the mod later in the load order is kept
+  out of the start (its boot content is refused). Set `placeReach` to 8 here and the other mod's reach applies.
 
 ## Placement preview
 
@@ -258,9 +266,11 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
   own 16 bases from the altar zones, and the altars past them are build-only. The `/altars` window says which case
   your world is in.
 - **A player's own settings:** a game that joins a server follows the server's altar limit and merge, so its altar
-  settings do not have to match. `waterSources` and `buildArea` are read from each game's own settings at its start;
-  keep those the same as the server's (Kiln menu > Mods > More Flame Altars > Config, then restart the game). The join
-  warning "boot content ... differs" means the two settings files differ.
+  settings do not have to match. `waterSources`, `buildArea` and `placeReach` are read from each game's own settings
+  at its start; keep those the same as the server's (Kiln menu > Mods > More Flame Altars > Config, then restart the
+  game). The join warning "boot content ... differs" means the two settings files differ in a setting the mod applies
+  at the start (the altar settings count there too); a server with `"modSync": "refuse"` turns such a player away
+  instead.
 
 Known risks, plainly:
 
@@ -332,7 +342,9 @@ scanned); that
 the game has no rule against an altar inside
 another altar's area (no cursor flag or message for it; build areas are not no-build zones); that the hosted world's
 server cursor takes four checks from the player's own cursor; that a mod's config is written only on the mods' tick
-thread, the server world's in a hosted game. Offline: `placeReach` (32 by default, 8 to 64, at the next start; an
+thread, the server world's in a hosted game. Read in Kiln (0.2.0-dev.31.35 and dev.32.1): the reach patch is part of
+the mod's boot content fingerprint, so a `placeReach` other than the server's is a "boot content differs" warning at
+the join, or a refusal under `"modSync": "refuse"`, as `buildArea` is. Offline: `placeReach` (32 by default, 8 to 64, at the next start; an
 older settings file gets 32), its boot patch (the altar's item data, at least the setting, none at 8), the reach at 8,
 16, 31, 32, 48 and 64 m (placeable to the reach less 0.5 m, too far past it; 7.4 m placeable and 7.6 m not with the
 game's 8 m; a 0.5.1 server's "placeable" at 20 m is too far in a 0.5.2 game; 31.8 m says it is past 31.5 m, not within
@@ -505,7 +517,9 @@ too (then capped at 32), and the `/altars` window.
   character (its own rule), and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than
   8 m was refused by the game with only a vague toast. New `placeReach` (32 m by default, 8 to 64, at the next start)
   raises the game's own reach for the altar, on the server and in every player's game: your crosshair places up to its
-  31 m, a pinned altar up to the reach (see [Placing reach](#placing-reach)). The hint now shows the distance
+  31 m, a pinned altar up to the reach less half a metre (a full 16 m pin move away from you from a spot up to 15 m
+  away with the default; see [Placing reach](#placing-reach)). Set it alike on the server and every player's game:
+  Kiln's join check compares it as it does `buildArea`. The hint now shows the distance
   ("20.3 of 31.5 m from you"), turns red past the reach less half a metre and does not send the place. Your character's own aim, hidden under the view from above, must
   stay on the ground (the game judges part of the placement with it; the mouse and a controller's right stick turn
   it): the hint and the toast say when it is not. Every place attempt and its
