@@ -116,17 +116,23 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   above it. Only the picture moves: your character and the game's own camera stay where they are. You see the starting
   area and the area of every upgrade level (2 to 5) with their sizes, the nearby altars, and the circle the altar may
   move in (16 m). Moving the altar leaves the view where it is; the altar sits on the ground the server finds under it,
-  on hills too, and the hint and the colours follow it: blue a base of its own, amber a merge, red where it can't go (no
-  ground, out of your reach, or the world's altar limit).
+  on hills too and on the floor under a roof, and the hint and the colours follow it: blue a base of its own, amber a
+  merge, red where it can't go (no ground, out of your reach, or the world's altar limit). The pin ends by itself when
+  you put the altar away, open a game menu, die or end up far from it; in the text chat it stays, and the keys are the
+  chat's while you type.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
   so the game's placement checks apply as for your own click (overlap stays allowed wherever the game allows it). `Esc`,
-  a right click, `B` or `F5` cancel. A toast says whether the altar was placed or the game refused the spot.
+  a right click, `B` or `F5` cancel. A toast says whether the altar was placed or the game refused the spot. A moved
+  altar is placed only once the server has found the ground at its spot (a moment after it stops).
 - **Planning only:** the upgrade outlines show sizes; nothing is upgraded, protected, paid or counted.
 - **Multiplayer and dedicated servers:** the zones, names, sizes, the ground and the altar count come from the server's
   part of the mod, so a joined player sees what the server will decide. A server without More Flame Altars 0.5.0 sends
-  none: the preview then shows only the new altar's area and says so. Update the server and every player (Kiln's
-  default lets only the same version of the mod join). The preview has a channel of its own and the `/altars` window's
-  messages are 0.4.4's, so a server that lets other versions in (`versionMatch`) keeps the window working for them.
+  none: the preview then shows only the new altar's area and says so (and a moved pin can only be placed back where it
+  was pinned). The server answers only around your own character: the ground within 64 m, the altars near a point
+  within 300 m of you. Kiln's default lets a player with another version of the mod join, with a warning (a server
+  with `"modSync": "refuse"` turns them away): a 0.4.4 player on a 0.5.0 server plays as before without the preview,
+  and the `/altars` window works for both, since its messages are 0.4.4's (the preview has a channel of its own). Still,
+  update the server and every player.
 
 | Pinned | Keyboard and mouse | Controller |
 |---|---|---|
@@ -141,7 +147,9 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
 | Cancel | `Esc`, right click or `F5` | `B` |
 
 Every key can be changed in the Kiln menu's **Keys** page (`More Flame Altars`), except the clicks and `Esc`. The keys
-of a pinned altar only work while it is pinned, so in play `W`, `Space` and the rest are the game's as always.
+of a pinned altar only work while it is pinned, so in play `W`, `Space` and the rest are the game's as always. On a
+controller the left stick still walks your character while the altar is pinned (Kiln can't hold it yet); the view and
+the pin stay where they are.
 
 What it can't do yet, and why: the outline follows the spot under the crosshair, not the game's own placement ghost
 (Kiln can't read the ghost yet), so at a base's edge the exact spot can differ by a little; and "can go here" covers the
@@ -250,14 +258,18 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.0, offline only (`tests/Offline`, 4180 checks; no lab, no real game). The merge prediction: zones that touch count
+0.5.0, offline only (`tests/Offline`, 4214 checks; no lab, no real game). The merge prediction: zones that touch count
 as one base, a centimetre apart does not, the 1.5 m edge, two bases joined, the first upgrade level that reaches a
 base, abandoned altars, `mergeBases`' one base, the server's sizes or the game's own; the game's grouping of a chain of
 touching zones; a zone's centre relative to its altar; the view from above (fitted heights, zoom steps and the wheel
 within their bounds, the altar's moves held within 16 m, the view not following them, the pan bound, reset); dashes,
 screen directions and the hint texts; the preview channel's messages (round trips, and every refusal: sizes, counts,
 offsets, unknown kinds, names cut at a character); the preview's settings never on the window's wire; the server's
-answer with no world to read. **Not seen in a real game:** everything on screen (the outlines, the hint, the view from
+answer with no world to read; the server's bounds (asks per second by kind, ground rays only within 64 m of the
+asking player, zones only around a point within 300 m, none for a player whose position it can't read); the ground
+ray's rule (from 2.2 m above the pin's last ground, higher only from inside the ground, a ray not run is unknown); a
+moved pin placed only at its own spot's ground; the camera lease let go of after a refused update; the pinned keys
+resting in the chat and in menus; the pin ending far away. **Not seen in a real game:** everything on screen (the outlines, the hint, the view from
 above, the keys and the controller), the held-altar detection, placing through the building input, and the server's
 zones and ground answers on a dedicated server.
 
