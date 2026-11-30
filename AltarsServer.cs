@@ -106,7 +106,7 @@ public sealed partial class MoreFlameAltarsMod
         return Summary() + (c.Source.IsPlayer ? " (the window needs More Flame Altars in your game)" : "");
     }
 
-    [Command("altars set", Description = "Sets one of More Flame Altars' settings (altars, extraAltars, waterSources, extraWaterSources, beyondSixteen 0/1, mergeBases 0/1, buildArea 100-200, each side capped at 239 m); most apply at the next start",
+    [Command("altars set", Description = "Sets one of More Flame Altars' settings (altars, extraAltars, waterSources, extraWaterSources, beyondSixteen 0/1, mergeBases 0/1, buildArea 100-200, each side capped at 239 m, placeReach 8-64 metres); most apply at the next start",
         Permission = CommandPermission.Admin, Node = ManageNode)]
     private string SetCommand(CommandContext c, string setting, int value)
     {
@@ -232,7 +232,7 @@ public sealed partial class MoreFlameAltarsMod
             flame?.Level ?? -1, max, flame?.Altars ?? -1,
             allowed is null ? -1 : hooked ? AltarLimitHook.Answer((uint)flame!.Level, allowed.Altars) : Math.Min(allowed.Altars, AltarCap),
             flame?.WaterSources ?? -1, allowed?.WaterSources ?? -1,
-            running, saved, altarsBy.ToArray(), waterBy.ToArray(), AreaNow());
+            running, saved, altarsBy.ToArray(), waterBy.ToArray(), AreaNow(), ReachSaid());
     }
 
     /// <summary>One side of the build area at altar level 1 and up, in whole metres, as this game's table holds it now
@@ -299,7 +299,7 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>Whether this start runs with the mod's numbers, and why not.</summary>
     private (bool Active, string Note) Activity(Settings s)
     {
-        if (Patch(s) is null) return (true, "The settings leave the game's own numbers.");
+        if (Patch(s) is null && ReachPatch(s) is null) return (true, "The settings leave the game's own numbers.");
         var state = Mods.BootState(Context.Info.Id);
         if (state.State == BootModState.Committed)
             return s.BeyondSixteen && !AltarLimitHook.Installed
@@ -350,6 +350,8 @@ public sealed partial class MoreFlameAltarsMod
 
     private (bool Ok, string Text) SaveSettings(int[] values)
     {
+        // a window before 0.5.2 sends the seven settings it knows: placeReach stays as saved
+        values = SettingIndex.Complete(values, Saved(Cfg()));
         if (!SettingIndex.Validate(values, out var validation)) return (false, validation);
         if (MergeOffRefusal(values, MergedZonesNow()) is { } refused) return (false, refused);
         var cfg = Cfg();

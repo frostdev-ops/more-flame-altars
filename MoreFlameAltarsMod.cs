@@ -50,6 +50,14 @@ public sealed class Settings
      Range(100, MoreFlameAltarsMod.BuildAreaCap), RequiresRestart]
     public int BuildArea { get; set; } = 100;
 
+    [Comment("How far from your character a Flame Altar can be placed, in metres: 8 is the game's own, up to 64. The default " +
+             "32 leaves room to move a pinned altar (F5) its full 16 m from a spot up to 15 m away. The game's own crosshair reaches at " +
+             "most 31 m whatever this says, so farther spots are for the pin. Applies from the next start. On a server the " +
+             "server's value decides what it places; every player's game sets its own cursor from its own value at its " +
+             "start, so keep them the same."),
+     Range(MoreFlameAltarsMod.MinReach, MoreFlameAltarsMod.MaxReach), RequiresRestart]
+    public int PlaceReach { get; set; } = 32;
+
     [Comment("Your game only. While you hold a Flame Altar to place, shows its build area where you aim, the build areas of " +
              "the altars near it, and whether it would be a separate base or merge with one (also after an upgrade). F5 " +
              "pins it and looks from above. Ctrl+F5 switches it (keys: Kiln menu > Keys).")]
@@ -86,6 +94,22 @@ public sealed partial class MoreFlameAltarsMod : Mod
     /// <summary>The game's build area (one side of its cube, metres) at altar level 0 to 5 (game data 1287369).</summary>
     internal static readonly int[] GameBuildArea = [0, 40, 80, 120, 160, 160];
 
+    /// <summary>The Flame Altar the player places: Prop_Building_T0_FlameAltar_Small_Build_Base (item id 0xebb93c94), the
+    /// only item of the game data that places an altar (every keen::ItemInfo scanned for the altar templates' GUIDs; the
+    /// upgraded altars are templates swapped in place, not items).</summary>
+    internal static readonly Guid AltarItemId = Guid.Parse("85ad0843-7f32-4026-95d2-96c8e54e2899");
+
+    internal const string AltarItemType = "keen::ItemInfo";
+
+    /// <summary>placeReach's bounds, in metres: 8 is the game's own (the item's maxDistance).</summary>
+    internal const int MinReach = 8, MaxReach = 64;
+
+    /// <summary>The item's reach fields (EquipmentSetup at ItemInfo +0x104): maxDistance (+0x3ac), the straight-line
+    /// distance the game's cursor checks test while directionalDistances is off, as it is for the altar, and
+    /// maxHorizontalDistance (+0x3b0), which they test instead when it is on. Both are 8 m in the game's data, on the client
+    /// (build 26430625) and the dedicated server (26430253); restrictDistance stays on.</summary>
+    internal static readonly string[] ReachFields = ["equipment.maxDistance", "equipment.maxHorizontalDistance"];
+
     /// <summary>One side of the build area at an altar level, in metres, with <paramref name="percent"/>.</summary>
     internal static double BuildAreaAt(int gameMetres, int percent) =>
         Math.Min(SafeBuildAreaMetres, gameMetres * Math.Clamp(percent, 100, BuildAreaCap) / 100.0);
@@ -107,15 +131,88 @@ public sealed partial class MoreFlameAltarsMod : Mod
         var s = Config.Register<Settings>().Value;
         WarnBuildAreaCap(s.BuildArea);
         var block = Patch(s);
-        if (block is null)
+        var reach = ReachPatch(s);
+        if (block is null && reach is null)
         {
             Log.Info("More Flame Altars: every setting leaves the game's numbers, nothing to change");
             return;
         }
-        var staged = BootDefinitions.For(boot).Define("altars", block);
-        if (!staged.Ok) throw new InvalidOperationException($"More Flame Altars: the change was not accepted: {staged.Reason}");
+        var definitions = BootDefinitions.For(boot);
+        if (block is not null)
+        {
+            var staged = definitions.Define("altars", block);
+            if (!staged.Ok) throw new InvalidOperationException($"More Flame Altars: the change was not accepted: {staged.Reason}");
+        }
+        if (reach is not null)
+        {
+            // a document of its own: the Flame Altar's item data, read by both cursor programs at every step
+            var staged = definitions.Define("reach", reach);
+            if (!staged.Ok)
+                Log.Warn($"More Flame Altars: the placing reach was not accepted ({staged.Reason}); a Flame Altar is placed within the game's {MinReach} m");
+        }
         Log.Info($"More Flame Altars: {Describe(s)}, from this start on");
     }
+
+    /// <summary>The boot patch of the Flame Altar's reach, or null at the game's 8 m: the item data's maxDistance and
+    /// maxHorizontalDistance at least <see cref="Settings.PlaceReach"/> (never below the game's own value). The game's
+    /// cursor checks read both from the item at every step (client 0x292790 and the cursor checks around it, the hosted
+    /// world's server cursor, the dedicated server's inlined check at 0x9ef2b), and the crosshair takes its length from
+    /// maxDistance, held within 7 to 31 m (client 0x28cdd0).</summary>
+    internal static ResourcePatchBlock? ReachPatch(Settings s)
+    {
+        var reach = Math.Clamp(s.PlaceReach, MinReach, MaxReach);
+        if (reach <= MinReach) return null;
+        var block = new ResourcePatchBlock { Resource = AltarItemId, Type = AltarItemType };
+        foreach (var field in ReachFields) block.Set[field] = new ResourceValue { Min = reach, RaiseOnly = true };
+        return block;
+    }
+
+    /// <summary>The reach this start's boot content gave the item (set in OnLoad): placeReach when the boot content is in,
+    /// else the game's 8 m. What <see cref="ReachNow"/> answers when the item data can't be read.</summary>
+    private double _bootReach = MinReach;
+
+    private double _reachRead = double.NaN;  // the item data's reach, once read (it is boot data: it does not change)
+    private long _reachRetryAt;
+
+    /// <summary>The Flame Altar's reach as this side's game runs with it, in metres: the item data Kiln serves to the game
+    /// (this start's boot patch in it), <see cref="PreviewGeometry.UnlimitedReach"/> when its restrictDistance is off;
+    /// <see cref="_bootReach"/> while the data can't be read. Any thread.</summary>
+    internal double ReachNow()
+    {
+        var known = Volatile.Read(ref _reachRead);
+        if (!double.IsNaN(known)) return known;
+        var now = Environment.TickCount64;
+        if (now >= Interlocked.Read(ref _reachRetryAt))
+        {
+            if (ReadReach() is { } read)
+            {
+                Volatile.Write(ref _reachRead, read);
+                return read;
+            }
+            Interlocked.Exchange(ref _reachRetryAt, now + 10_000);
+        }
+        return _bootReach;
+    }
+
+    /// <summary>Reads the Flame Altar's reach from its item data (null when it can't); the offline checks set it.</summary>
+    internal static Func<double?> ReadReach = () =>
+    {
+        try
+        {
+            if (!Assets.Available || Assets.Reflect(new AssetKey(AltarItemId, AltarItemType)) is not { } item) return null;
+            if (item["equipment.restrictDistance"] is false) return PreviewGeometry.UnlimitedReach;
+            var metres = Convert.ToDouble(item["equipment.maxDistance"], System.Globalization.CultureInfo.InvariantCulture);
+            return double.IsFinite(metres) && metres > 0 ? Math.Min(metres, PreviewGeometry.UnlimitedReach) : null;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            return null;
+        }
+    };
+
+    /// <summary>A reach in words: "32 m", or "any distance" when the item's distance check is off.</summary>
+    internal static string ReachWords(double metres) =>
+        metres >= PreviewGeometry.UnlimitedReach ? "any distance (the game's distance check for it is off)" : $"{metres:0.#} m";
 
     public override void OnLoad()
     {
@@ -153,10 +250,12 @@ public sealed partial class MoreFlameAltarsMod : Mod
                 Log.Warn($"More Flame Altars: mergeBases could not be switched on ({why}); altars 17 and up stay build-only");
             BaseMergeHook.SetEnabled(BaseMergeHook.Installed && Client.IsDedicatedServer);
         }
-        if (Patch(Cfg().Value) is null) return;  // OnBoot said so
+        if (Patch(Cfg().Value) is null && ReachPatch(Cfg().Value) is null) return;  // OnBoot said so
         var state = Mods.BootState(Context.Info.Id);
+        _bootReach = state.State == BootModState.Committed && ReachPatch(Cfg().Value) is not null ? Cfg().Value.PlaceReach : MinReach;
         if (state.State == BootModState.Committed)
-            Log.Info("More Flame Altars: the game started with the raised lists");
+            Log.Info($"More Flame Altars: the game started with the mod's data: {Describe(Cfg().Value)}; a Flame Altar is placed " +
+                     $"within {ReachWords(ReachNow())} of the character");
         else
             Log.Warn($"More Flame Altars: not active in this start ({state.State}" +
                      (state.Issues.Count > 0 ? $": {state.Issues[0].Reason}" : "") +
@@ -253,8 +352,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
         _mergeWanted = saved.BeyondSixteen && saved.MergeBases && AltarLimitHook.Installed;
         if (!IsServerSide) return "A game that joins a server follows the server's numbers.";
         var running = Cfg().Value;
-        var waterLater = saved.WaterSources != running.WaterSources || saved.ExtraWaterSources != running.ExtraWaterSources ||
-                         saved.BuildArea != running.BuildArea;
+        var later = LaterWords(saved, running);
         string? failed = null;
         // a failure is in the text, which the window's request and /altars set log and answer
         if (!AltarLimitHook.Installed && saved.BeyondSixteen && !AltarLimitHook.Install(HookRules(), out var why)) failed = why;
@@ -269,7 +367,20 @@ public sealed partial class MoreFlameAltarsMod : Mod
             Altars = saved.Altars, ExtraAltars = saved.ExtraAltars, BeyondSixteen = saved.BeyondSixteen, MergeBases = saved.MergeBases,
         };
         Log.Info($"More Flame Altars: the Flame Altar limit now: {Describe(altarsOnly)}" + (sent > 0 ? $"; sent to {sent} player(s)" : ""));
-        return refused + "The Flame Altar limit applies now." + (waterLater ? " Water sources and the build area: " + AppliesWhen() : "") + merge;
+        return refused + "The Flame Altar limit applies now." + (later.Length > 0 ? $" {later}: {AppliesWhen()}" : "") + merge;
+    }
+
+    /// <summary>The saved settings that wait for the next start, in words ("Water sources, the build area and the placing
+    /// reach"), empty when none differs from the running ones.</summary>
+    internal static string LaterWords(Settings saved, Settings running)
+    {
+        var parts = new List<string>();
+        if (saved.WaterSources != running.WaterSources || saved.ExtraWaterSources != running.ExtraWaterSources) parts.Add("water sources");
+        if (saved.BuildArea != running.BuildArea) parts.Add("the build area");
+        if (saved.PlaceReach != running.PlaceReach) parts.Add("the placing reach");
+        if (parts.Count == 0) return "";
+        var text = parts.Count == 1 ? parts[0] : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+        return char.ToUpperInvariant(text[0]) + text[1..];
     }
 
     /// <summary>Whether this server (or hosted world) merges bases past 16 zones: the saved settings' wish, set on the
@@ -376,6 +487,8 @@ public sealed partial class MoreFlameAltarsMod : Mod
         if (Scale(s.BuildArea) is not null)
             parts.Add($"build areas at {Math.Clamp(s.BuildArea, 100, BuildAreaCap)}% requested " +
                       $"({BuildAreaAt(GameBuildArea[1], s.BuildArea):0.#} to {BuildAreaAt(GameBuildArea[^1], s.BuildArea):0.#} m, capped at {SafeBuildAreaMetres} m per side)");
+        if (ReachPatch(s) is not null)
+            parts.Add($"Flame Altars placed up to {Math.Clamp(s.PlaceReach, MinReach, MaxReach)} m from the character (the game's: {MinReach} m)");
         return string.Join("; ", parts);
     }
 

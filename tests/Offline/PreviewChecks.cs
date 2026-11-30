@@ -117,7 +117,7 @@ internal static class PreviewChecks
 
         // ---- 0.5.2: the Flame Altar's own reach (game data: restrictDistance, maxDistance 8 m from the character to the
         // centre of its placement box, 0.35 m off its spot), not the crosshair's 31 m
-        Check(PreviewGeometry.AltarReachMetres == 8 && PreviewGeometry.PlaceReachMetres <= 8 - Math.Sqrt(0.25 * 0.25 * 2) - 0.1,
+        Check(PreviewGeometry.AltarReachMetres == 8 && PreviewGeometry.Placeable(8) <= 8 - Math.Sqrt(0.25 * 0.25 * 2) - 0.1,
             "the pinned spot counts as in reach only where the box's centre surely is within the game's 8 m");
         Check(PreviewGeometry.Judge(true, 30, 2, 16) == ProbeVerdict.TooFar, "30 m from the character: 0.5.1 said placeable, the game refuses");
         Check(PreviewGeometry.Judge(true, 7.4, 2, 16) == ProbeVerdict.Valid && PreviewGeometry.Judge(true, 7.6, 2, 16) == ProbeVerdict.TooFar &&
@@ -379,8 +379,9 @@ internal static class PreviewChecks
         // ---- the preview's settings: each player's own, never on the window's wire
         var settings = new MoreFlameAltars.Settings();
         Check(settings.PlacementPreview && settings.PreviewOutlines, "the preview and its outlines are on by default");
-        Check(SettingIndex.Count == 7 && !SettingIndex.Paths.Contains("placementPreview") && !SettingIndex.Paths.Contains("previewOutlines"),
-            "the /altars window's messages carry the same seven settings as 0.4.x");
+        Check(SettingIndex.WireCount == 7 && SettingIndex.Count == 8 && SettingIndex.Paths[SettingIndex.PlaceReach] == "placeReach" &&
+              !SettingIndex.Paths.Contains("placementPreview") && !SettingIndex.Paths.Contains("previewOutlines"),
+            "the /altars window's messages carry the seven settings of 0.4.x in place, placeReach after them, never the preview's");
         Check(MoreFlameAltarsMod.OnlyPreviewSettings(["placementPreview"]) && MoreFlameAltarsMod.OnlyPreviewSettings(["previewOutlines", "PlacementPreview"]),
             "a change of the preview's switches alone applies nothing of the world's numbers");
         Check(!MoreFlameAltarsMod.OnlyPreviewSettings(["previewOutlines", "altars"]) && !MoreFlameAltarsMod.OnlyPreviewSettings([]),

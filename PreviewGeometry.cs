@@ -90,7 +90,8 @@ public enum ProbeVerdict : byte
     Valid = 0,
     /// <summary>No ground within reach below or above the pinned spot (water, a cliff, a hole).</summary>
     NoGround = 1,
-    /// <summary>Farther from the player's character than the game places a Flame Altar (8 m).</summary>
+    /// <summary>Farther from the player's character than the server's game places a Flame Altar (its reach: the game's
+    /// 8 m, or placeReach since 0.5.2).</summary>
     TooFar = 2,
     /// <summary>The world has as many Flame Altars as its Flame level allows.</summary>
     Limit = 3,
@@ -131,21 +132,50 @@ internal static class PreviewGeometry
     /// <summary>Within this many metres of a zone (not touching), the spot the game snaps to decides: "may merge".</summary>
     internal const double EdgeMargin = 1.5;
 
-    /// <summary>The game's longest crosshair trace for any item in hand (clamped to 7 to 31 m): the bound of how far a pin
-    /// can be from the character (<see cref="ProbeRadius"/>). Not the Flame Altar's reach: <see cref="AltarReachMetres"/>.</summary>
+    /// <summary>The game's longest crosshair trace for any item in hand: the held item's maxDistance held within 7 to 31 m
+    /// (client 26430625, 0x28cdd0..0x28cdf5; the 31.0 is a constant of the exe). The bound of how far a pin can be from the
+    /// character (<see cref="ProbeRadius"/>), and of the game's own cursor whatever placeReach says. Not the Flame Altar's
+    /// reach: <see cref="AltarReachMetres"/>, placeReach.</summary>
     internal const double ReachMetres = 31;
 
-    /// <summary>How far from the character the game places a Flame Altar. Game data (1287369) for
+    /// <summary>How far from the character the game itself places a Flame Altar. Game data (1287369) for
     /// Prop_Building_T0_FlameAltar_Small_Build_Base: equipment.restrictDistance on, maxDistance 8 m (directionalDistances
     /// off). Both cursor programs test it (client 26430625: 0x292790, called from the cursor checks at 0x29b454; the hosted
-    /// world's server cursor too): the straight-line distance from the character's position to the centre of the altar's
-    /// placement box, 0.35 m off the altar's own spot. Past it the game sets CursorTooFarAway and does not place, and a
-    /// mod's building input is judged the same way. 0.5.0 and 0.5.1 took the crosshair's 31 m for the altar's reach.</summary>
+    /// world's server cursor too; the dedicated server 26430253 inlines it at 0x9ef2b): the straight-line distance from the
+    /// character's position to the centre of the altar's placement box, 0.35 m off the altar's own spot. Past it the game
+    /// sets CursorTooFarAway and does not place, and a mod's building input is judged the same way. 0.5.0 and 0.5.1 took the
+    /// crosshair's 31 m for the altar's reach. Since 0.5.2 placeReach raises the item's maxDistance at boot: the reach of a
+    /// session is what the server says (<see cref="SessionReach"/>), this one where it says nothing.</summary>
     internal const double AltarReachMetres = 8;
 
-    /// <summary>A pinned altar counts as within reach up to this many metres from the character: the game's 8 m less the
-    /// placement box's 0.35 m offset and a margin for the character's sway between the server's answer and the press.</summary>
-    internal const double PlaceReachMetres = 7.5;
+    /// <summary>A reach this large or more is no limit: the item's restrictDistance is off (another mod's doing).</summary>
+    internal const double UnlimitedReach = 1000;
+
+    /// <summary>A pinned altar counts as within reach up to the reach less this many metres: the placement box's 0.35 m
+    /// offset and a margin for the character's sway between the server's answer and the press.</summary>
+    internal const double ReachMargin = 0.5;
+
+    /// <summary>How far from the character a pinned altar counts as placeable with <paramref name="reach"/>: 7.5 m with the
+    /// game's 8 m, 31.5 m with placeReach 32; no bound when the item's distance check is off.</summary>
+    internal static double Placeable(double reach) =>
+        reach >= UnlimitedReach ? double.PositiveInfinity : SessionReach(reach) - ReachMargin;
+
+    /// <summary>The reach that applies in this session: what the server said (its zones, its probes), the game's own 8 m
+    /// when it said nothing (a server before 0.5.2, or one without the mod).</summary>
+    internal static double SessionReach(double said) =>
+        double.IsFinite(said) && said > 0 ? Math.Min(said, UnlimitedReach) : AltarReachMetres;
+
+    /// <summary>The hint's distance part while pinned: " · 20.3 of 31.5 m from you" (the number that turns it red), empty
+    /// while the distance is unknown.</summary>
+    internal static string ReachHint(double distance, double reach)
+    {
+        if (distance < 0) return "";
+        var of = PlaceableWords(reach);
+        return $" · {distance:0.0}{(of.Length > 0 ? $" of {of}" : "")} m from you";
+    }
+
+    /// <summary>The reach in the hint's words: "7.5" (the number that turns the pin red), or empty when there is none.</summary>
+    internal static string PlaceableWords(double reach) => reach >= UnlimitedReach ? "" : $"{Placeable(reach):0.#}";
 
     /// <summary>Within this many metres (horizontally) of the pin, the character's own aim is on the pin.</summary>
     internal const double AimNearMetres = 2.5;
@@ -174,12 +204,17 @@ internal static class PreviewGeometry
     /// reach and the altar count it shows stay current.</summary>
     internal const int ProbeEveryMs = 100, ProbeRefreshMs = 1000;
 
+    /// <summary>A controller's left stick pushed past this walks the character while pinned (Kiln can't hold it): the pin
+    /// then asks as often as a moving one, so the distance it shows follows the character.</summary>
+    internal const float WalkStick = 0.15f;
+
     /// <summary>The server's answer to a probe it does not ray the ground for: unknown where it can't say where the asking
     /// player's character is, too far past <see cref="ProbeRadius"/>; null when it rays.</summary>
-    internal static PreviewProbe? ProbeRefusal(uint seq, WorldPosition point, WorldPosition? player)
+    internal static PreviewProbe? ProbeRefusal(uint seq, WorldPosition point, WorldPosition? player, float reach = -1)
     {
-        if (player is not { } p) return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, -1);
-        if (Horizontal(p, point) > ProbeRadius) return new PreviewProbe(seq, false, point, ProbeVerdict.TooFar, (float)p.DistanceTo(point));
+        if (player is not { } p) return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, -1, reach);
+        if (Horizontal(p, point) > ProbeRadius)
+            return new PreviewProbe(seq, false, point, ProbeVerdict.TooFar, (float)p.DistanceTo(point), reach);
         return null;
     }
 
@@ -312,19 +347,21 @@ internal static class PreviewGeometry
     }
 
     /// <summary>What the server says of a pinned spot (the rules it can check; the game checks the rest at placing).
-    /// <paramref name="distanceToPlayer"/>: straight-line metres from the character to the spot.</summary>
-    internal static ProbeVerdict Judge(bool ground, double distanceToPlayer, int altars, int allowed)
+    /// <paramref name="distanceToPlayer"/>: straight-line metres from the character to the spot; <paramref name="reach"/>:
+    /// the reach the server's game places a Flame Altar within (its item data).</summary>
+    internal static ProbeVerdict Judge(bool ground, double distanceToPlayer, int altars, int allowed, double reach = AltarReachMetres)
     {
         if (!ground) return ProbeVerdict.NoGround;
         if (altars >= 0 && allowed > 0 && altars >= allowed) return ProbeVerdict.Limit;
-        if (distanceToPlayer > PlaceReachMetres) return ProbeVerdict.TooFar;
+        if (distanceToPlayer > Placeable(reach)) return ProbeVerdict.TooFar;
         return ProbeVerdict.Valid;
     }
 
-    /// <summary>A probe's verdict as this game reads it: a server before 0.5.2 judged the reach by the crosshair's 31 m, so
-    /// a "valid" spot farther than the altar's own reach is too far here as well.</summary>
-    internal static ProbeVerdict Reread(ProbeVerdict v, double distanceToPlayer) =>
-        v == ProbeVerdict.Valid && distanceToPlayer > PlaceReachMetres ? ProbeVerdict.TooFar : v;
+    /// <summary>A probe's verdict as this game reads it, with the session's <paramref name="reach"/>: a 0.5.0 or 0.5.1
+    /// server judged the reach by the crosshair's 31 m and says no reach, so its "valid" spot farther than the game's own
+    /// reach is too far here as well. A 0.5.2 server's verdict and reach agree, and stay as they are.</summary>
+    internal static ProbeVerdict Reread(ProbeVerdict v, double distanceToPlayer, double reach = AltarReachMetres) =>
+        v == ProbeVerdict.Valid && distanceToPlayer > Placeable(reach) ? ProbeVerdict.TooFar : v;
 
     // ------------------------------------------------------------------------------------------- placing from the pin
 
@@ -373,12 +410,15 @@ internal static class PreviewGeometry
         }
     }
 
-    /// <summary>The toast when the game did not place a dispatched altar: what the mod knows (the reach, the character's
-    /// own aim), then the game's other checks, which it does not report to mods.</summary>
-    internal static string NotPlacedWords(double reach, AimState aim)
+    /// <summary>The toast when the game did not place a dispatched altar: what the mod knows (the distance at the last
+    /// check before the press, the character's own aim), then the game's other checks, which it does not report to mods.
+    /// <paramref name="distance"/>: the server's metres from the character at its last probe (up to 1 s before the press,
+    /// so a character that walked since may be farther: never called "within your reach"), -1 unknown.</summary>
+    internal static string NotPlacedWords(double distance, AimState aim, double reach = AltarReachMetres)
     {
+        var of = PlaceableWords(reach);
         var lead = "The game did not place the altar there" +
-                   (reach >= 0 ? $" (within your reach: {reach:0.0} of {PlaceReachMetres:0.#} m)" : "");
+                   (distance >= 0 ? $" ({distance:0.0}{(of.Length > 0 ? $" of {of}" : "")} m from you at the last check before the press)" : "");
         return aim.Read switch
         {
             AimRead.Off => $"{lead}. Your character's own aim (hidden under the view from above) was {aim.Off:0} m from the pin, " +
@@ -493,6 +533,9 @@ internal static class PreviewGeometry
         return $"the base {d:0} m {Compass(z.AltarAt.X - from.X, z.AltarAt.Z - from.Z)}";
     }
 
+    /// <summary>Whose reach it is: the game's own 8 m, or this world's placeReach.</summary>
+    private static string ReachOrigin(double reach) => Math.Abs(SessionReach(reach) - AltarReachMetres) < 0.01 ? "the game's" : "this world's";
+
     internal static double Horizontal(WorldPosition a, WorldPosition b) =>
         Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
 
@@ -530,13 +573,15 @@ internal static class PreviewGeometry
     }
 
     /// <summary>The probe's verdict in words; empty for <see cref="ProbeVerdict.Valid"/>. <paramref name="distance"/>: the
-    /// server's metres from the character, -1 unknown.</summary>
-    internal static string Words(ProbeVerdict v, int altars, int allowed, double distance = -1) => v switch
+    /// server's metres from the character, -1 unknown; <paramref name="reach"/>: the session's reach.</summary>
+    internal static string Words(ProbeVerdict v, int altars, int allowed, double distance = -1, double reach = AltarReachMetres) => v switch
     {
         ProbeVerdict.NoGround => "No ground here",
-        // the number that turns it red (PlaceReachMetres), so 7.8 m is never "too far" from a reach that reads 8 m
+        // the number that turns it red (Placeable), so 7.8 m is never "too far" from a reach that reads 8 m
+        ProbeVerdict.TooFar when reach >= UnlimitedReach =>
+            $"Too far from you{(distance >= 0 ? $" ({distance:0.0} m)" : "")}: the server looks only within {ProbeRadius:0} m of your character",
         ProbeVerdict.TooFar => $"Too far from you{(distance >= 0 ? $" ({distance:0.0} m)" : "")}: pin a Flame Altar within " +
-                               $"{PlaceReachMetres:0.#} m of your character (the game's {AltarReachMetres:0} m, less a margin)",
+                               $"{PlaceableWords(reach)} m of your character ({ReachOrigin(reach)} {SessionReach(reach):0.#} m, less a margin)",
         ProbeVerdict.Limit => $"Altar limit reached ({altars} of {allowed})",
         ProbeVerdict.Unknown => "Checking the spot...",
         _ => "",

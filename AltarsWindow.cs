@@ -237,6 +237,7 @@ public sealed partial class MoreFlameAltarsMod
             ui.Text($"Flame Altars: {s.Altars} placed, {s.AltarsAllowed} allowed");
             ui.Text($"Water sources: {s.Water} placed, {s.WaterAllowed} allowed");
             ui.Text($"Build area: {AreaText(s.AreaByAltarLevel, s.Running[SettingIndex.BuildArea])}");
+            ui.Text($"Placing reach: {ReachText(s.Reach)}");
             var next = s.FlameLevel + 1;
             if (next < s.AltarsByLevel.Length)
                 ui.TextDisabled($"At Flame level {next}: {s.AltarsByLevel[next]} altars, {s.WaterByLevel[next]} water sources");
@@ -304,6 +305,24 @@ public sealed partial class MoreFlameAltarsMod
                 ui.TextWrapped("Smaller than now: terrain and building blocks outside the smaller areas are no longer base " +
                                "terrain, and they are gone after the next save and restart. Furniture and other placed items stay.");
 
+            ui.Separator("Placing reach");
+            if (!s.ReachKnown)
+            {
+                edit[SettingIndex.PlaceReach] = s.Saved[SettingIndex.PlaceReach];  // an older server keeps no placeReach
+                ui.TextWrapped("This server's More Flame Altars is older than 0.5.2: it has no placeReach, and a Flame Altar is " +
+                               $"placed within the game's {MinReach} m of your character. Update the server's mod to change it.");
+            }
+            else
+            {
+                ui.Slider("Reach, metres from your character", ref edit[SettingIndex.PlaceReach], MinReach, MaxReach);
+                ui.Tooltip($"How far from your character a Flame Altar is placed. {MinReach} is the game's own. The default 32 leaves " +
+                           "room to move a pinned altar (F5) its full 16 m from a spot up to 15 m away.");
+                ui.TextWrapped("The game's own crosshair reaches at most 31 m whatever this says: farther spots are for the pin. " +
+                               "Every player's game sets its own cursor from its own placeReach at its start, so set the same in " +
+                               "every player's game; the server's value decides what is placed.");
+                ui.TextDisabled($"Applies {restart}.");
+            }
+
             ui.Separator("Experimental");
             if (ui.Checkbox($"Allow more than 16 altars, up to {AltarHardCap}", ref beyond))
                 edit[SettingIndex.BeyondSixteen] = beyond ? 1 : 0;
@@ -362,6 +381,13 @@ public sealed partial class MoreFlameAltarsMod
         if (ui.Button("Close")) _window!.Open = false;
     }
 
+    /// <summary>The reach the server's game runs with, in words (the server's live item data; -1: a server before 0.5.2).</summary>
+    internal static string ReachText(float reach) => reach <= 0
+        ? $"within {MinReach} m of your character, the game's own (the server's More Flame Altars is older than 0.5.2)"
+        : $"within {ReachWords(reach)} of your character" + (Math.Abs(reach - MinReach) < 0.01 ? " (the game's own)" : $" (the game's: {MinReach} m)") +
+          (reach > PreviewGeometry.ReachMetres && reach < PreviewGeometry.UnlimitedReach
+              ? $"; the game's own crosshair reaches {PreviewGeometry.ReachMetres:0} m, farther only from the pin" : "");
+
     /// <summary>The build area in words: one side at altar level 1 and at the top level, and the percent.</summary>
     private static string AreaText(int[] byLevel, int percent) =>
         byLevel.Length == 0 ? $"{percent}% requested, capped at {SafeBuildAreaMetres} m (sizes unavailable)"
@@ -371,7 +397,7 @@ public sealed partial class MoreFlameAltarsMod
     /// in, the altar settings follow the server, so only the others count.</summary>
     internal static bool Differs(int[] mine, int[] server, bool hooked)
     {
-        for (var i = 0; i < SettingIndex.Count; i++)
+        for (var i = 0; i < Math.Min(SettingIndex.Count, Math.Min(mine.Length, server.Length)); i++)
             if (!(hooked && SettingIndex.AltarSettings.Contains(i)) && mine[i] != server[i]) return true;
         return false;
     }

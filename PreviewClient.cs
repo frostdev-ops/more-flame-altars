@@ -44,6 +44,7 @@ public sealed partial class MoreFlameAltarsMod
     private volatile PvFrame? _pvFrame;
     private volatile PvAxes? _pvAxes;
     private volatile int _pvServerHolding = -1;  // the server's word: -1 not said, 0 no, 1 holds a Flame Altar
+    private volatile float _pvReach = -1;        // the reach the server said (its zones, its probes); -1: not said
     private volatile bool _pvPinnedNow;          // for the key listener
     private volatile bool _pvPadLast;            // the player's last press was on a controller
     private readonly ConcurrentQueue<PreviewProbe> _pvProbes = new();
@@ -86,7 +87,8 @@ public sealed partial class MoreFlameAltarsMod
         public required BuildingInputRequest Request;
         public required WorldPosition At;
         public required long Since;
-        public required double Reach;        // the server's metres from the character at the last probe, -1 unknown
+        public required double Distance;     // the server's metres from the character at the last probe, -1 unknown
+        public required double Reach;        // the session's reach at the press (the server's, else the game's 8 m)
         public required AimState Aim;        // the character's own aim at the press
         public long DispatchedAt = -1;
         public bool Asked1, Asked2;
@@ -194,6 +196,7 @@ public sealed partial class MoreFlameAltarsMod
         for (var i = 0; i < m.BaseNames.Length; i++)
             if (!string.IsNullOrWhiteSpace(m.BaseNames[i])) names[i] = m.BaseNames[i];
         _pvData = new PvData(m, zones, names, Environment.TickCount64);
+        _pvReach = m.Reach;  // -1 from a server before 0.5.2: the game's 8 m
         _pvNoServer = false;
     }
 
@@ -432,11 +435,28 @@ public sealed partial class MoreFlameAltarsMod
             PlaceLog(open.No, $"{open.Request}: left unanswered ({open.Last}): the world ended or changed", warn: true);
         _pvPlacing = null;
         _pvNoServer = false;
+        _pvReach = -1;
         _pvSession = 0;
         while (_pvProbes.TryDequeue(out _)) { }
     }
 
     private static Vector3[] FallbackSizes() => PreviewGeometry.GameSizes.ToArray();
+
+    /// <summary>The reach of this session: the server's word, the game's own 8 m when it said none (a server before 0.5.2)
+    /// or has no More Flame Altars.</summary>
+    private double SessionReach() => PreviewGeometry.SessionReach(_pvNoServer ? -1 : _pvReach);
+
+    /// <summary>A joined game whose own reach (its placeReach at its start: the game's own cursor) is not the server's:
+    /// the words for the hint, null when they agree. The server's decides what is placed.</summary>
+    internal static string? ReachMismatch(double own, float serverSaid)
+    {
+        var server = PreviewGeometry.SessionReach(serverSaid);
+        if (Math.Abs(PreviewGeometry.SessionReach(own) - server) < 0.05) return null;
+        var whose = serverSaid > 0 ? "" : " (the game's own: its More Flame Altars is older than 0.5.2)";
+        return $"Your game's own cursor places within {MoreFlameAltarsMod.ReachWords(own)} (your placeReach), this server within " +
+               $"{MoreFlameAltarsMod.ReachWords(server)}{whose}, and the server decides. To match it, set placeReach in your game " +
+               "(Kiln menu > Mods > More Flame Altars > Config) and restart it.";
+    }
 
     private void PinnedStep(long now, double dt)
     {
@@ -489,8 +509,12 @@ public sealed partial class MoreFlameAltarsMod
             pin.Move(dx, dz, PreviewGeometry.PinSpeed * dt);
         }
         var pan = new Vector2(Axis(Held(keys.PanLeft), Held(keys.PanRight)), Axis(Held(keys.PanUp), Held(keys.PanDown)));
-        if (PreviewKeysLive() && PadInput.Available && PadInput.Read() is { Connected: true } pad && pad.RightStick != Vector2.Zero)
-            pan += new Vector2(pad.RightStick.X, -pad.RightStick.Y);  // the stick's y grows upwards, the screen's downwards
+        var pad = PreviewKeysLive() && PadInput.Available ? PadInput.Read() : (PadState?)null;
+        if (pad is { Connected: true, RightStick: var stick } && stick != Vector2.Zero)
+            pan += new Vector2(stick.X, -stick.Y);  // the stick's y grows upwards, the screen's downwards
+        // Kiln can't hold the left stick: it still walks the character while pinned, so the reach the last probe measured
+        // goes stale; while it is pushed the probes come as for a moving pin (review of 0.5.2)
+        var walking = pad is { Connected: true, LeftStick: var walk } && walk.Length() > PreviewGeometry.WalkStick;
         if (pan != Vector2.Zero)
         {
             var strength = Math.Min(1f, pan.Length());
@@ -499,9 +523,9 @@ public sealed partial class MoreFlameAltarsMod
             pin.Pan(dx * speed * dt * strength, dz * speed * dt * strength);
         }
 
-        // the ground under the moved altar, from the server: at most 10 asks a second while it moves, one a second while it
-        // stands (the reach and the altar count it shows stay current)
-        if (PreviewGeometry.ProbeDue(pin.MoveRevision != _pvProbeRev, now - _pvProbeAsked, now, _pvProbeNext))
+        // the ground under the moved altar, from the server: at most 10 asks a second while it moves (or the character walks),
+        // one a second while both stand (the reach and the altar count it shows stay current)
+        if (PreviewGeometry.ProbeDue(pin.MoveRevision != _pvProbeRev || walking, now - _pvProbeAsked, now, _pvProbeNext))
         {
             _pvProbeNext = now + PreviewGeometry.ProbeEveryMs;
             _pvProbeAsked = now;
@@ -519,7 +543,8 @@ public sealed partial class MoreFlameAltarsMod
             }
             if (PreviewGeometry.Horizontal(probe.At, pin.Pin) > 2) continue;  // for a spot the altar has moved away from
             if (probe.Verdict == ProbeVerdict.Unknown && _pvProbe is { Verdict: not ProbeVerdict.Unknown }) continue;  // a step the server could not look
-            _pvProbe = probe with { Verdict = PreviewGeometry.Reread(probe.Verdict, probe.Distance) };
+            _pvReach = probe.Reach;
+            _pvProbe = probe with { Verdict = PreviewGeometry.Reread(probe.Verdict, probe.Distance, SessionReach()) };
             // where it was pinned, the crosshair's own hit is the height (a refresh does not move it to the server's ray)
             if (probe.Ground && (pin.Moved > 0.05 || !pin.HeightKnown)) pin.SetGround(probe.At);
         }
@@ -706,10 +731,12 @@ public sealed partial class MoreFlameAltarsMod
         var pin = _pin!;
         var no = ++_pvPlaceNo;
         var probe = _pvProbe;
-        var reach = probe is { Verdict: not ProbeVerdict.Unknown } ? probe.Distance : -1;
+        var distance = probe is { Verdict: not ProbeVerdict.Unknown } ? probe.Distance : -1;
+        var reach = SessionReach();
         var aim = _pvAim;
         PlaceLog(no, $"{how} at {At(pin.Pin)}, moved {pin.Moved:0.0} m from the pin; probe {probe?.Verdict.ToString() ?? "none"}" +
-                     (reach >= 0 ? $", {reach:0.0} m from the character" : "") + $"; the character's own aim {AimWords(aim)}; " +
+                     (distance >= 0 ? $", {distance:0.0} m from the character" : "") + $" (reach {MoreFlameAltarsMod.ReachWords(reach)}); " +
+                     $"the character's own aim {AimWords(aim)}; " +
                      $"height {(pin.HeightKnown ? "known" : "not known")}");
         void Refuse(string toast, string log, ToastKind kind = ToastKind.Warning, double seconds = 6)
         {
@@ -725,7 +752,7 @@ public sealed partial class MoreFlameAltarsMod
         }
         if (probe is { Verdict: ProbeVerdict.NoGround or ProbeVerdict.Limit or ProbeVerdict.TooFar } bad)
         {
-            var words = PreviewGeometry.Words(bad.Verdict, _pvData?.Msg.Altars ?? -1, _pvData?.Msg.AltarsAllowed ?? -1, bad.Distance);
+            var words = PreviewGeometry.Words(bad.Verdict, _pvData?.Msg.Altars ?? -1, _pvData?.Msg.AltarsAllowed ?? -1, bad.Distance, reach);
             var hint = bad.Verdict == ProbeVerdict.TooFar
                 ? $" Move it closer, or unpin ({Key(_pvPadLast ? _pvKeys!.PinPad : _pvKeys!.Pin)}), walk nearer and pin again."
                 : "";
@@ -770,7 +797,7 @@ public sealed partial class MoreFlameAltarsMod
         // with its own line: every attempt has an outcome in kiln.log
         if (_pvPlacing is { } open)
             PlaceLog(open.No, $"{open.Request}: no answer yet ({open.Last}) when place #{no} was sent; not followed further", warn: true);
-        _pvPlacing = new PvPlacing { No = no, Request = r.Request, At = at, Since = now, Reach = reach, Aim = aim };
+        _pvPlacing = new PvPlacing { No = no, Request = r.Request, At = at, Since = now, Distance = distance, Reach = reach, Aim = aim };
         Unpin(null);
     }
 
@@ -807,9 +834,10 @@ public sealed partial class MoreFlameAltarsMod
                 break;
             case PlaceOutcome.NotPlaced:
             {
-                var words = PreviewGeometry.NotPlacedWords(p.Reach, p.Aim);
+                var words = PreviewGeometry.NotPlacedWords(p.Distance, p.Aim, p.Reach);
                 PlaceLog(p.No, $"not placed: the game took the input {took}, and {PreviewGeometry.ConfirmMs} ms later the server lists no " +
-                               $"new altar zone within 2.5 m of {At(p.At)}; reach {(p.Reach >= 0 ? $"{p.Reach:0.0} m" : "unknown")}, " +
+                               $"new altar zone within 2.5 m of {At(p.At)}; {(p.Distance >= 0 ? $"{p.Distance:0.0} m" : "an unknown distance")} from the " +
+                               $"character at the last check (reach {MoreFlameAltarsMod.ReachWords(p.Reach)}), " +
                                $"the character's own aim {AimWords(p.Aim)}", warn: true);
                 Hud.Toast(words, ToastKind.Warning, 9);
                 break;
@@ -852,6 +880,7 @@ public sealed partial class MoreFlameAltarsMod
             : pin is not null && _pvAim.Read == AimRead.None
                 ? $"Your character's own aim (hidden under this view) left the ground, and the game places only while it rests " +
                   $"on the ground: unpin ({Key(_pvPadLast ? keys.PinPad : keys.Pin)}), aim and pin again. {AimAdvice()}"
+            : pin is null && d is not null && !Client.IsHosting ? ReachMismatch(ReachNow(), _pvReach)
             : null;
         if (altar is not { } a)
         {
@@ -889,12 +918,13 @@ public sealed partial class MoreFlameAltarsMod
             var count = d?.Msg.Altars ?? -1;
             var v = _pvProbe?.Verdict ?? ProbeVerdict.Unknown;
             if (v == ProbeVerdict.Unknown && d is not null && count >= 0 && allowed > 0 && count >= allowed) v = ProbeVerdict.Limit;
-            var reach = _pvProbe is { Verdict: not ProbeVerdict.Unknown } p ? p.Distance : -1;
+            var distance = _pvProbe is { Verdict: not ProbeVerdict.Unknown } p ? p.Distance : -1;
+            var reach = SessionReach();
             probeText = v == ProbeVerdict.Valid
                 ? $"Looks placeable here (the game checks it when you place)" +
-                  (reach >= 0 ? $" · {reach:0.0} of {PreviewGeometry.PlaceReachMetres:0.#} m from you" : "") +
+                  PreviewGeometry.ReachHint(distance, reach) +
                   (pin.Moved > 0.05 ? $" · moved {pin.Moved:0.0} m" : "")
-                : PreviewGeometry.Words(v, count, allowed, reach);
+                : PreviewGeometry.Words(v, count, allowed, distance, reach);
             probeTone = v switch { ProbeVerdict.Valid => SeparateTone, ProbeVerdict.Unknown => Neutral, _ => BadTone };
             if (v is ProbeVerdict.NoGround or ProbeVerdict.Limit or ProbeVerdict.TooFar) tone = BadTone;
         }

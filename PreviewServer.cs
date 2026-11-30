@@ -45,7 +45,7 @@ public sealed partial class MoreFlameAltarsMod
                 Log.Warn($"More Flame Altars: the placement preview could not answer {NameOf(player)} ({e.Message}); the preview shows less");
             }
             if (m.Kind == PreviewAskKind.Probe)
-                PreviewSend(player, new PreviewProbe(m.Seq, false, m.Point, ProbeVerdict.Unknown, -1));
+                PreviewSend(player, new PreviewProbe(m.Seq, false, m.Point, ProbeVerdict.Unknown, -1, ReachSaid()));
         }
     }
 
@@ -152,8 +152,11 @@ public sealed partial class MoreFlameAltarsMod
         }
         var (altars, allowed) = AltarCountNow();
         return new PreviewZones(seq, point, MergedZonesNow() > AltarCap, altars, allowed, offset, NewAltarSizes(), zones.ToArray(),
-            names.ToArray());
+            names.ToArray(), ReachSaid());
     }
+
+    /// <summary>The reach this server tells its players (0.5.2): the one its game places a Flame Altar within now.</summary>
+    private float ReachSaid() => (float)PreviewGeometry.SessionReach(ReachNow());
 
     /// <summary>The ground under a pinned spot and what the server can tell of it (tick thread). The ray goes only within
     /// <see cref="PreviewGeometry.ProbeRadius"/> of the asking player's character.</summary>
@@ -161,19 +164,21 @@ public sealed partial class MoreFlameAltarsMod
     {
         // a ground ray only near the asking player's character, and none where the server can't say where it is
         var me = AltarPosition(player);
-        if (PreviewGeometry.ProbeRefusal(seq, point, me) is { } refused) return refused;
+        var reach = ReachSaid();
+        if (PreviewGeometry.ProbeRefusal(seq, point, me, reach) is { } refused) return refused;
         // from just above the pin's last ground (a floor under a roof stays the floor), from higher up only where that ray
         // starts inside the ground (PreviewGeometry.GroundLow)
         var r = Queries.GroundBelow(point with { Y = point.Y + PreviewGeometry.GroundLow }, PreviewGeometry.GroundReach);
         var read = PreviewGeometry.ReadLowRay(r.Ok, r.Hit?.Distance);
         if (read == GroundRead.Higher) r = Queries.GroundBelow(point with { Y = point.Y + PreviewGeometry.GroundHigh }, PreviewGeometry.GroundReach);
         if (read == GroundRead.Unknown || !r.Ok)  // not known this step: the pin keeps its height and asks again
-            return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, (float)me!.Value.DistanceTo(point));
+            return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, (float)me!.Value.DistanceTo(point), reach);
         var ground = r.Hit is not null;
         var at = ground ? r.Hit!.Position : point;
         var distance = (float)me!.Value.DistanceTo(at);
         var (altars, allowed) = AltarCountNow();
-        return new PreviewProbe(seq, ground, at, PreviewGeometry.Judge(ground, distance, altars, allowed), distance);
+        // judged by the reach this server's game runs with (its item data), which the answer carries
+        return new PreviewProbe(seq, ground, at, PreviewGeometry.Judge(ground, distance, altars, allowed, reach), distance, reach);
     }
 
     /// <summary>The world's Flame Altars now and the number its Flame level allows (as the window shows them), -1 unknown.</summary>

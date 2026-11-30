@@ -3,6 +3,9 @@
 // server and a 0.4.x player, or the other way round, keep the /altars window's channel as it was). Registered in the same
 // order on both sides: PreviewAsk 0, PreviewZones 1, PreviewProbe 2, PreviewHolding 3. Every decoder refuses what would
 // make the client draw nonsense: numbers that are not finite, sizes outside the game's, more zones than the server sends.
+// Since 0.5.2 the zones and the probe end with the reach the server's game places a Flame Altar within: after everything a
+// 0.5.0 or 0.5.1 game reads (Kiln.Network never checks that a decoder read every byte), and absent from an older server,
+// which a 0.5.2 game reads as the game's own 8 m.
 using System.Numerics;
 using Kiln;
 
@@ -47,8 +50,10 @@ public readonly record struct PreviewZoneWire(uint Altar, WorldPosition Centre, 
 /// <param name="Sizes">Full zone sizes at altar levels 1 to 5, as the server's game runs with them.</param>
 /// <param name="Zones">The nearest zones, at most <see cref="PreviewGeometry.MaxZones"/>.</param>
 /// <param name="BaseNames">The names players gave the bases' altars, by base key (empty: no name).</param>
+/// <param name="Reach">How far from the character the server's game places a Flame Altar, in metres (0.5.2); -1: not
+/// said (a server before 0.5.2).</param>
 public sealed record PreviewZones(uint Seq, WorldPosition Point, bool MergedWorld, int Altars, int AltarsAllowed, Vector3 Offset,
-    Vector3[] Sizes, PreviewZoneWire[] Zones, string[] BaseNames) : INetMessage<PreviewZones>
+    Vector3[] Sizes, PreviewZoneWire[] Zones, string[] BaseNames, float Reach = -1) : INetMessage<PreviewZones>
 {
     public void Encode(NetWriter w)
     {
@@ -65,6 +70,7 @@ public sealed record PreviewZones(uint Seq, WorldPosition Point, bool MergedWorl
         }
         w.Byte((byte)BaseNames.Length);
         foreach (var n in BaseNames) w.String(n);
+        if (Reach > 0) w.Single(Reach);  // 0.5.2: after everything an older game reads
     }
 
     public static PreviewZones Decode(ref NetReader r)
@@ -97,11 +103,12 @@ public sealed record PreviewZones(uint Seq, WorldPosition Point, bool MergedWorl
         if (nameCount > PreviewGeometry.MaxZones) throw new NetFormatException("Invalid preview zones.");
         var names = new string[nameCount];
         for (var i = 0; i < names.Length; i++) names[i] = r.String(PreviewWire.NameBytes);
-        if (!PreviewWire.Finite(point) || altars < -1 || allowed < -1 || altars > 100_000 || allowed > 100_000 ||
+        var reach = r.End ? -1f : r.Single();
+        if (!PreviewWire.Reach(reach) || !PreviewWire.Finite(point) || altars < -1 || allowed < -1 || altars > 100_000 || allowed > 100_000 ||
             !float.IsFinite(offset.X) || !float.IsFinite(offset.Y) || !float.IsFinite(offset.Z) ||
             Math.Abs(offset.X) > 20 || Math.Abs(offset.Y) > 20 || Math.Abs(offset.Z) > 20 || sizes.Any(s => !PreviewWire.Size(s)))
             throw new NetFormatException("Invalid preview zones.");
-        return new(seq, point, merged, altars, allowed, offset, sizes, zones, names);
+        return new(seq, point, merged, altars, allowed, offset, sizes, zones, names, reach);
     }
 }
 
@@ -110,10 +117,16 @@ public sealed record PreviewZones(uint Seq, WorldPosition Point, bool MergedWorl
 /// <param name="Ground">Ground was found; <paramref name="At"/> is on it (else the asked point).</param>
 /// <param name="Verdict">What the server's checks say.</param>
 /// <param name="Distance">Metres from the player's character to the spot (-1 unknown).</param>
-public sealed record PreviewProbe(uint Seq, bool Ground, WorldPosition At, ProbeVerdict Verdict, float Distance)
+/// <param name="Reach">The reach the verdict was judged by: how far from the character the server's game places a Flame
+/// Altar, in metres (0.5.2); -1: not said (a server before 0.5.2).</param>
+public sealed record PreviewProbe(uint Seq, bool Ground, WorldPosition At, ProbeVerdict Verdict, float Distance, float Reach = -1)
     : INetMessage<PreviewProbe>
 {
-    public void Encode(NetWriter w) => w.UInt32(Seq).Bool(Ground).Position(At).Byte((byte)Verdict).Single(Distance);
+    public void Encode(NetWriter w)
+    {
+        w.UInt32(Seq).Bool(Ground).Position(At).Byte((byte)Verdict).Single(Distance);
+        if (Reach > 0) w.Single(Reach);  // 0.5.2: after everything an older game reads
+    }
 
     public static PreviewProbe Decode(ref NetReader r)
     {
@@ -122,9 +135,11 @@ public sealed record PreviewProbe(uint Seq, bool Ground, WorldPosition At, Probe
         var at = new WorldPosition(r.Double(), r.Double(), r.Double());
         var verdict = r.Byte();
         var distance = r.Single();
-        if (!PreviewWire.Finite(at) || verdict > (byte)ProbeVerdict.Unknown || !float.IsFinite(distance) || distance < -1)
+        var reach = r.End ? -1f : r.Single();
+        if (!PreviewWire.Finite(at) || verdict > (byte)ProbeVerdict.Unknown || !float.IsFinite(distance) || distance < -1 ||
+            !PreviewWire.Reach(reach))
             throw new NetFormatException("Invalid preview probe.");
-        return new(seq, ground, at, (ProbeVerdict)verdict, distance);
+        return new(seq, ground, at, (ProbeVerdict)verdict, distance, reach);
     }
 }
 
@@ -146,6 +161,11 @@ internal static class PreviewWire
     public static void Vector(NetWriter w, Vector3 v) => w.Single(v.X).Single(v.Y).Single(v.Z);
 
     public static Vector3 Vector(ref NetReader r) => new(r.Single(), r.Single(), r.Single());
+
+    /// <summary>A reach a server may say: -1 (not said), or a finite number of metres above 0 and at most
+    /// <see cref="PreviewGeometry.UnlimitedReach"/>.</summary>
+    public static bool Reach(float metres) =>
+        metres == -1 || (float.IsFinite(metres) && metres > 0 && metres <= PreviewGeometry.UnlimitedReach);
 
     public static bool Finite(WorldPosition p) => double.IsFinite(p.X) && double.IsFinite(p.Y) && double.IsFinite(p.Z);
 

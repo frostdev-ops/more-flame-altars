@@ -667,6 +667,83 @@ RunPath("switching the merge off while it is in effect", () =>
 // the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
 RunPath("placement preview", () => checks += PreviewChecks.Run());
 
+// placeReach (0.5.2): the boot patch, the maths at several reaches, the wire both ways: tests/Offline/ReachChecks.cs
+RunPath("placing reach", () => checks += ReachChecks.Run());
+
+// placeReach in the settings file and the window's saves: an older file gets the default, an older window's seven
+// settings keep the saved reach; the server tells its players the reach its game runs with
+RunPath("placing reach in the settings", () =>
+{
+    var tmp = Path.Combine(Path.GetTempPath(), "mfa-offline-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(tmp);
+    var configDir = typeof(Config).Assembly.GetType("Kiln.KilnPaths")!.GetProperty("Config", BindingFlags.Public | BindingFlags.Static)!;
+    var previousDir = configDir.GetValue(null);
+    configDir.SetValue(null, tmp);
+    var oldRead = MoreFlameAltarsMod.ReadReach;
+    try
+    {
+        // a 0.5.1 file: no placeReach in it
+        File.WriteAllText(Path.Combine(tmp, "reach-051.json"),
+            "{ \"altars\": 12, \"extraAltars\": 2, \"waterSources\": 0, \"extraWaterSources\": 0, \"beyondSixteen\": false, " +
+            "\"mergeBases\": true, \"buildArea\": 150, \"placementPreview\": true, \"previewOutlines\": false }");
+        var upgraded = Config.Register<ModSettings>(name: "reach-051");
+        Check(upgraded.Value.PlaceReach == 32 && upgraded.Value.Altars == 12 && upgraded.Value.BuildArea == 150 && !upgraded.Value.PreviewOutlines,
+            "a 0.5.1 settings file loads with placeReach 32 and keeps every other value");
+        // /altars set writes one setting; the saved check then reads placeReach from that 0.5.1 file too
+        Check(upgraded.TrySet("altars", 13, out _), "one setting written into the 0.5.1 file");
+        var onDisk = modType.GetMethod("SavedOnDisk", statics)!;
+        object?[] diskArgs = [upgraded, null];
+        Check((bool)onDisk.Invoke(null, diskArgs)! && System.Text.Json.JsonDocument.Parse(File.ReadAllText(upgraded.FilePath),
+                  new System.Text.Json.JsonDocumentOptions { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true })
+                  .RootElement.GetProperty("placeReach").GetInt32() == 32,
+            $"and the file then holds placeReach, so the save is confirmed ({diskArgs[1]})");
+        var cfg = Config.Register<ModSettings>(name: "reach");
+        var mod = OfflineMod();
+        modType.GetField("_cfg", instance)!.SetValue(mod, cfg);
+        (bool Ok, string Text) Save(int[] values) => ((bool, string))Call(mod, "SaveSettings", values)!;
+        int InFile() => Convert.ToInt32(cfg.Entries.First(e => e.Path == "placeReach").FileValue);
+        Check(Save([16, 0, 0, 0, 0, 1, 100, 48]).Ok && InFile() == 48, "a 0.5.2 window saves placeReach 48");
+        Check(cfg.Value.PlaceReach == 32, "and it waits for the next start (the running value stays)");
+        var saved = Save([14, 0, 0, 0, 0, 1, 100]);
+        Check(saved.Ok && InFile() == 48 && Convert.ToInt32(cfg.Entries.First(e => e.Path == "altars").FileValue) == 14,
+            "a 0.5.0/0.5.1 window's seven settings are saved and the saved placeReach stays");
+        Check(Save([14, 0, 0, 0, 0, 1, 100, SettingIndex.NotSent]).Ok && InFile() == 48, "a request without the reach (NotSent) keeps it too");
+        var before = File.ReadAllText(cfg.FilePath);
+        Check(Save([14, 0, 0, 0, 0, 1, 100, 7]) is { Ok: false } low && low.Text.Contains("placeReach") && File.ReadAllText(cfg.FilePath) == before,
+            "7 m is refused and nothing is saved");
+        Check(!Save([14, 0, 0, 0, 0, 1, 100, 65]).Ok, "65 m is refused");
+        Check(Save([14, 0, 0, 0, 0, 1, 100, 8]).Ok && InFile() == 8, "8 m, the game's own, is saved");
+        Check(Save([14, 0, 0, 0, 0, 1, 100, 40]) is { Ok: true } named && named.Text.Contains("up to 40 m"), "the save's answer names the reach");
+
+        // the reach the server tells: its game's item data, else this start's boot content, else the game's 8 m
+        MoreFlameAltarsMod.ReadReach = () => null;
+        var noData = OfflineMod();
+        Check(noData.ReachNow() == 8, "nothing to read and no boot content: the game's 8 m");
+        modType.GetField("_bootReach", instance)!.SetValue(noData, 32.0);
+        Check(noData.ReachNow() == 32, "the item data unreadable, the boot content in with placeReach 32: 32 m");
+        var reads = 0;
+        MoreFlameAltarsMod.ReadReach = () => { reads++; return 31.5; };
+        var withData = OfflineMod();
+        Check(withData.ReachNow() == 31.5 && withData.ReachNow() == 31.5 && reads == 1, "the item data's value, read once (boot data does not change)");
+        var z = (PreviewZones)Call(withData, "ZonesNear", 3u, new WorldPosition(3000, 850, 1500))!;
+        Check(z.Reach == 31.5f, "the zones tell the player the reach this server's game runs with");
+        var w = new NetWriter();
+        z.Encode(w);
+        var r = new NetReader(w.WrittenSpan);
+        Check(PreviewZones.Decode(ref r).Reach == 31.5f, "and a player reads it");
+        MoreFlameAltarsMod.ReadReach = () => PreviewGeometry.UnlimitedReach;
+        Check(((PreviewZones)Call(OfflineMod(), "ZonesNear", 4u, new WorldPosition(3000, 850, 1500))!).Reach == (float)PreviewGeometry.UnlimitedReach,
+            "the item's distance check off (another mod): said as no bound");
+    }
+    finally
+    {
+        MoreFlameAltarsMod.ReadReach = oldRead;
+        typeof(Config).GetMethod("Reset", statics)!.Invoke(null, null);
+        configDir.SetValue(null, previousDir);
+        Directory.Delete(tmp, recursive: true);
+    }
+});
+
 // 0.5.2 (HadToRegister): the preview's switch keys (Ctrl+F5, Shift+F5) run on the client tick, the game's main thread. In a
 // game that hosts its world (single player too) Kiln's mods tick on the server world's thread, and a config write off it
 // throws ("This must run on the tick thread"): 0.5.1 wrote the setting right there, so the key did nothing. The write is

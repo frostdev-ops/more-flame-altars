@@ -3,8 +3,9 @@
 ![More Flame Altars](art/nexus_banner_1920x480.png)
 
 More Flame Altars (bases) for your world, from the first Flame level on. Optionally more water sources, and bigger
-build areas around every altar. And a placement preview: while you place an altar, see its build area, its neighbours'
-areas and whether it would merge with their base, then pin it and look from above.
+build areas around every altar. A Flame Altar can be placed up to 32 m from your character (the game's own is 8 m). And
+a placement preview: while you place an altar, see its build area, its neighbours' areas and whether it would merge
+with their base, then pin it and look from above.
 
 > **Which version?** This README describes 0.5.2, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
 > 0.2.0-dev.31.34, use **0.4.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no
@@ -45,8 +46,8 @@ leaving it does no harm.)
 when the game or the server starts, so a change applies at the next start. With `beyondSixteen` on, a change to the
 Flame Altar settings (`altars`, `extraAltars`, `beyondSixteen`, `mergeBases`) applies at once instead, also when you
 switch `beyondSixteen` on: the mod's hook then answers the game's altar limit from the settings as they are saved, and
-`mergeBases` takes effect at the game's next rebuild of its bases (the mod asks for one). Water sources and the build
-area always wait for the next start.
+`mergeBases` takes effect at the game's next rebuild of its bases (the mod asks for one). Water sources, the build
+area and the placing reach always wait for the next start.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -57,6 +58,7 @@ area always wait for the next start.
 | `beyondSixteen` | false | **Experimental, may crash your game.** Allows more than 16 Flame Altars, up to 128. See below. |
 | `mergeBases` | true | **Experimental**, only with `beyondSixteen`. With more than 16 altar zones in the world, all altars become one base, so altars past 16 are real base area. Off: altars past 16 are build-only. See below. |
 | `buildArea` | 100 | Every Flame Altar's build area, in percent of the game's (100 to 200), with each side capped at 239 m. Levels 4-5 stop growing at 149%. 100 keeps the game's sizes. See [Bigger build areas](#bigger-build-areas). |
+| `placeReach` | 32 | How far from your character a Flame Altar can be placed, in metres (8 to 64; 8 is the game's own). Applies at the next start. See [Placing reach](#placing-reach). |
 | `placementPreview` | true | Your game only, applies at once. The [placement preview](#placement-preview) while you hold a Flame Altar. `Ctrl+F5` switches it. |
 | `previewOutlines` | true | Your game only, applies at once. The preview's outlines and names of the altars near it. `Shift+F5` switches it. |
 
@@ -98,6 +100,29 @@ The window, `/altars` console output and a once-per-start log warning explain th
 - **Every player needs the mod with the same setting.** The setting changes the game's table on each side; a player's
   game started with other settings warns in `/altars`.
 
+## Placing reach
+
+The game places a Flame Altar only within **8 m** of your character: its own rule for this item (its item data's
+`maxDistance`, measured from your character to the middle of the altar's footprint). `placeReach` raises it, **32 m by
+default**, up to 64 m.
+
+- **When it applies:** at the next start of the server (or of your game, when you host or play alone). The mod
+  changes the altar's item data before the game reads it, as it does the balancing table. The `/altars` window shows
+  the reach your world runs with now ("Placing reach: within 32 m of your character").
+- **Aiming yourself:** the game's own crosshair reaches at most **31 m** along your view, whatever the setting (the
+  game holds its length within 7 to 31 m, measured from near the camera, not from your character), so with the
+  default you can place an altar wherever your crosshair finds the ground, up to about 31 m.
+- **From the pin** ([placement preview](#placement-preview), `F5`): the pinned altar can be farther than your
+  crosshair reaches, up to the reach less half a metre (31.5 m with 32). The default leaves room to move a pinned
+  altar its full 16 m from a spot up to 15 m away. The hint shows how far it is ("20.3 of 31.5 m from you") and turns
+  red past it.
+- **On a server, the server's value decides** what it places, and its players' previews use it. Every player's own
+  game sets its own cursor from its own `placeReach` at its start, so set the same in every player's game: a player
+  whose game has a shorter reach cannot aim as far, one with a longer reach sees a spot the server then refuses. The
+  preview's hint and the `/altars` window say when your game's reach is not the server's. A server with More Flame
+  Altars older than 0.5.2 places within the game's 8 m, and a 0.5.2 game's preview uses that 8 m there.
+- **8** keeps the game's own reach (the mod then leaves the item alone).
+
 ## Placement preview
 
 While you hold a Flame Altar to place it, the mod shows where its build area would be and what it would do to your
@@ -117,10 +142,12 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   area and the area of every upgrade level (2 to 5) with their sizes, the nearby altars, and the circle the altar may
   move in (16 m). Moving the altar leaves the view where it is; the altar sits on the ground the server finds under it,
   on hills too and on the floor under a roof, and the hint and the colours follow it: blue a base of its own, amber a
-  merge, red where it can't go (no ground, out of your reach, or the world's altar limit). **Your reach is 8 m:** the
-  game places a Flame Altar only within 8 m of your character (its own rule for this item, measured to the middle of
-  the altar's footprint), so the hint shows how far the pinned spot is ("5.2 of 7.5 m from you") and turns red past
-  7.5 m (the game's 8 m less a margin); to place farther, unpin, walk closer and pin again. The pin ends by itself when
+  merge, red where it can't go (no ground, out of your reach, or the world's altar limit). **Your reach** is the
+  world's [placing reach](#placing-reach) (32 m by default, the game's own 8 m without it, or on a server with More
+  Flame Altars older than 0.5.2), measured to the middle of the altar's footprint, so the hint shows how far the pinned
+  spot is ("20.3 of 31.5 m from you") and turns red past the reach less half a metre (31.5 m with 32, 7.5 m with the
+  game's 8 m); to place farther, unpin, walk closer and pin again. On a controller the left stick still walks your
+  character while pinned: the distance is then asked as often as for a moving altar. The pin ends by itself when
   you put the altar away, open a game menu, die or end up far from it; in the text chat it stays, and the keys are the
   chat's while you type.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
@@ -170,7 +197,7 @@ the pin stay where they are.
 
 What it can't do yet, and why: the outline follows the spot under the crosshair, not the game's own placement ghost
 (Kiln can't read the ghost yet), so at a base's edge the exact spot can differ by a little; and "can go here" covers the
-ground, your 8 m reach and the altar limit, while the game checks the rest when you place. Placing from the pin goes
+ground, your reach and the altar limit, while the game checks the rest when you place. Placing from the pin goes
 through Kiln's building input, which sends the pinned spot but keeps your own cursor's verdict for the spot under your
 aim (the game's server takes four checks from it); until Kiln judges the pinned spot itself, keep the aim on the
 ground where you pinned. The view from above needs Kiln's
@@ -275,8 +302,8 @@ Both ask the server exactly as `/altars` does: everyone sees the window, and onl
 `more-flame-altars.manage` can change anything (in your own single-player or hosted world, that is you). On a server
 that still runs 0.5.0 they open the window too; on a server without the mod a toast says it needs it there.
 
-Admin commands, also from the server console: `/altars set <altars|extraAltars|waterSources|extraWaterSources|beyondSixteen|mergeBases|buildArea> <value>`
-(use 0 or 1 for `beyondSixteen` and `mergeBases`, 100 to 200 for `buildArea`) and `/altars flame <level>`. They use the same `more-flame-altars.manage` permission
+Admin commands, also from the server console: `/altars set <altars|extraAltars|waterSources|extraWaterSources|beyondSixteen|mergeBases|buildArea|placeReach> <value>`
+(use 0 or 1 for `beyondSixteen` and `mergeBases`, 100 to 200 for `buildArea`, 8 to 64 metres for `placeReach`) and `/altars flame <level>`. They use the same `more-flame-altars.manage` permission
 as the window. From the console, `/altars` prints a one-line summary.
 
 ## How it works
@@ -284,25 +311,40 @@ as the window. From the console, `/altars` prints a one-line summary.
 The numbers are lists in the game's balancing table (`keen::BalancingTable`: `altarsPerFlameLevel` and
 `waterSourcesPerFlameLevel`, one number per Flame level; `buildzoneSizesPerAltarLevel`, the build area's cube at each
 altar level). The game reads that table once, at its start, so the mod
-changes it in Kiln's boot phase (`Mod.OnBoot`, a resource patch), before the game reads it. The limit patch does not
-rewrite the game's files or your save: remove the mod and the next start has the game's numbers again. Changing the
+changes it in Kiln's boot phase (`Mod.OnBoot`, a resource patch), before the game reads it. The placing reach is the
+Flame Altar's own item data (`keen::ItemInfo` of `Prop_Building_T0_FlameAltar_Small_Build_Base`, the only item that
+places an altar: `equipment.maxDistance` and `maxHorizontalDistance`, 8 m in the game), changed the same way in a
+second resource patch; the game's cursor checks read it at every step, on the server and in every player's game. The
+patches do not rewrite the game's files or your save: remove the mod and the next start has the game's numbers again. Changing the
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
 
-0.5.2, offline only (`tests/Offline`, 4302 checks; no lab, no real game). Read in the game (client 26430625, static): the
-Flame Altar's item data (`restrictDistance` on, `maxDistance` 8 m) and the cursor check that applies it (the straight-line
-distance from the character to the centre of the altar's placement box; the dedicated server has the same check); that
+0.5.2, offline only (`tests/Offline`, 4414 checks; no lab, no real game). Read in the game (client 26430625, static): the
+Flame Altar's item data (`restrictDistance` on, `maxDistance` and `maxHorizontalDistance` 8 m, the same on the dedicated
+server, build 26430253) and the cursor check that applies it (the straight-line distance from the character to the
+centre of the altar's placement box, read from the item data at every step: client 0x292790, the hosted world's server
+cursor, the dedicated server's 0x9ef2b); that the crosshair's length is that `maxDistance` held within 7 to 31 m (client
+0x28cdd0); that no other check of the game's placing path holds an altar to a distance (the server's place program
+has none, the server takes no distance verdict from the player's cursor, and the cursor's other "too far" check is
+for beds and the creatures they house); that only one item places a Flame Altar (every item of the game data
+scanned); that
 the game has no rule against an altar inside
 another altar's area (no cursor flag or message for it; build areas are not no-build zones); that the hosted world's
 server cursor takes four checks from the player's own cursor; that a mod's config is written only on the mods' tick
-thread, the server world's in a hosted game. Offline: the reach (7.4 m placeable, 7.6 m and 30 m not; a 0.5.1
-server's "placeable" at 20 m is too far in a 0.5.2 game; 7.8 m says it is past 7.5 m, not within 8 m), the character's
+thread, the server world's in a hosted game. Offline: `placeReach` (32 by default, 8 to 64, at the next start; an
+older settings file gets 32), its boot patch (the altar's item data, at least the setting, none at 8), the reach at 8,
+16, 31, 32, 48 and 64 m (placeable to the reach less 0.5 m, too far past it; 7.4 m placeable and 7.6 m not with the
+game's 8 m; a 0.5.1 server's "placeable" at 20 m is too far in a 0.5.2 game; 31.8 m says it is past 31.5 m, not within
+32 m), the reach on the wire both ways with copies of the older versions' decoders (a 0.5.2 server's window state,
+zones and probes read by a 0.5.0 to 0.5.2-as-reviewed game; an older server's read as the game's 8 m; an older window's
+save keeps the saved reach), the character's
 own aim (none, on the pin, off it), what a
 place request comes to (Kiln's states, the zones, a server without zones, Kiln losing track), the toasts' words, the
 switches written on the mods' tick (nothing on the calling thread, each press one flip, outlines too) and a switch on
 the same key as a working key (`Shift+A` is not `A`, `Ctrl+F5` is not `F5`). **Not seen in a real game:** placing from
-the pin (our first try, 0.5.1, was refused by the game; 0.5.2 says why in `kiln.log`), the switches' toasts.
+the pin (our first try, 0.5.1, was refused by the game past 8 m; 0.5.2 says why in `kiln.log`), the longer reach (the
+boot patch of the item data, the game's cursor and the server placing at 20 or 31 m), the switches' toasts.
 
 0.5.1, offline only (`tests/Offline`, 4268 checks; no lab, no real game): the ask for the window is a Refresh on the
 wire, the same bytes as 0.5.0's but its level, and only a Refresh asks (the window's own Refresh and Flame level 1 never
@@ -459,10 +501,12 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
-- **0.5.2**: placing from the pin. The game places a Flame Altar only within **8 m** of your character (its own rule),
-  and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than 8 m was refused by the game
-  with only a vague toast. The hint now shows the distance ("5.2 of 7.5 m from you"), turns red past 7.5 m (the game's
-  8 m less a margin) and does not send the place. Your character's own aim, hidden under the view from above, must
+- **0.5.2**: the placing reach and placing from the pin. The game places a Flame Altar only within **8 m** of your
+  character (its own rule), and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than
+  8 m was refused by the game with only a vague toast. New `placeReach` (32 m by default, 8 to 64, at the next start)
+  raises the game's own reach for the altar, on the server and in every player's game: your crosshair places up to its
+  31 m, a pinned altar up to the reach (see [Placing reach](#placing-reach)). The hint now shows the distance
+  ("20.3 of 31.5 m from you"), turns red past the reach less half a metre and does not send the place. Your character's own aim, hidden under the view from above, must
   stay on the ground (the game judges part of the placement with it; the mouse and a controller's right stick turn
   it): the hint and the toast say when it is not. Every place attempt and its
   outcome is a line in `kiln.log`, and the toast says what the mod knows of why an altar was not placed. The preview's
