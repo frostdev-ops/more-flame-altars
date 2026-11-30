@@ -59,6 +59,7 @@ public sealed partial class MoreFlameAltarsMod
     // its IsDown can stay true; a key counts as held only after a press this pin has seen
     private readonly HashSet<KeyBinding> _pvArmed = [];
     private PinView? _pin;
+    private ScreenKind _pvScreen = ScreenKind.None;  // the game's screen at this client tick
     private uint _pvSession, _pvSeq, _pvProbeSeq;
     private int _pvLocalHeld = -1, _pvProbeRev = -1, _pvPinGen;
     private long _pvLastTick, _pvHeldNext, _pvHostAskNext, _pvZonesNext, _pvProbeNext, _pvChanged, _pvOffScreenSince;
@@ -253,9 +254,9 @@ public sealed partial class MoreFlameAltarsMod
         if (_pin is not null && (!cfg.PlacementPreview || holding == false))
             Unpin(cfg.PlacementPreview ? "You no longer hold a Flame Altar: the pin is gone." : null);
         var show = cfg.PlacementPreview && holding == true;
-        keys.Pin.Enabled = keys.PinPad.Enabled = show;
-        foreach (var b in keys.Pinned) b.Enabled = _pin is not null;
-        _pvPinnedNow = _pin is not null;
+        _pvScreen = Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
+        keys.Pin.Enabled = keys.PinPad.Enabled = show && PinKeysLive(_pvScreen);
+        SetPinnedKeys();
         PlacingStep(now);
         if (!show)
         {
@@ -279,10 +280,26 @@ public sealed partial class MoreFlameAltarsMod
             else Hud.Toast("Aim at the ground where the Flame Altar should stand, then pin it.", ToastKind.Info, 3);
         }
         if (_pin is not null) PinnedStep(now, dt);
-        _pvPinnedNow = _pin is not null;
-        foreach (var b in keys.Pinned) b.Enabled = _pin is not null;
+        SetPinnedKeys();
         PublishFrame(now, candidate);
     }
+
+    /// <summary>The pinned keys (and the clicks and Escape of the key listener) work only while pinned and in play.</summary>
+    private void SetPinnedKeys()
+    {
+        var on = _pin is not null && PinKeysLive(_pvScreen);
+        // a key held into the chat or a menu never reports its release to its switched-off binding: held keys need a new press
+        if (_pin is not null && !on) _pvArmed.Clear();
+        foreach (var b in _pvKeys!.Pinned) b.Enabled = on;
+        _pvPinnedNow = on;
+    }
+
+    /// <summary>The game's screen lets the pinned keys work: play (the HUD, a screen Kiln does not know, none known). Not the
+    /// text chat, whose Escape, Backspace and arrows are the player's typing, nor a menu.</summary>
+    internal static bool PinKeysLive(ScreenKind screen) => screen is ScreenKind.InGame or ScreenKind.Other or ScreenKind.None;
+
+    /// <summary>The game's screen keeps the pin: play, and the text chat (its keys rest meanwhile). A menu ends it.</summary>
+    internal static bool PinKept(ScreenKind screen) => PinKeysLive(screen) || screen == ScreenKind.Chat;
 
     /// <summary>Whether the player holds a Flame Altar in hand: this game's own reading where it has one (a joined game
     /// reads its player on this thread), else the server's word. Null while neither has said.</summary>
@@ -375,9 +392,8 @@ public sealed partial class MoreFlameAltarsMod
     {
         var pin = _pin!;
         var keys = _pvKeys!;
-        // leaving the play screen (inventory, map, a menu) for a moment ends the pin
-        var screen = Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
-        if (screen is not (ScreenKind.InGame or ScreenKind.Chat or ScreenKind.None or ScreenKind.Other))
+        // leaving the play screen (inventory, map, a menu) for a moment ends the pin; its keys rest at once (SetPinnedKeys)
+        if (!PinKept(_pvScreen))
         {
             if (_pvOffScreenSince == 0) _pvOffScreenSince = now;
             else if (now - _pvOffScreenSince > 300) { Unpin(null); return; }

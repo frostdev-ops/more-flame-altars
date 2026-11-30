@@ -183,6 +183,15 @@ internal static class PreviewChecks
         Check(view.Pin.X == 100 && view.Pin.Z == 200 && view.PanX == 0 && view.ZoomLevel == 1, "reset: back where it was pinned, first level");
         Check(!new PinView(new WorldPosition(0, 0, 0), sizes).Move(double.NaN, 0, 1), "a NaN move is refused");
 
+        // ---- the pinned keys: only in play; the game's text chat keeps the pin but has its keys (Escape, Backspace, arrows)
+        Check(MoreFlameAltarsMod.PinKeysLive(ScreenKind.InGame) && MoreFlameAltarsMod.PinKeysLive(ScreenKind.Other) &&
+              MoreFlameAltarsMod.PinKeysLive(ScreenKind.None), "in play the pinned keys work");
+        Check(!MoreFlameAltarsMod.PinKeysLive(ScreenKind.Chat) && MoreFlameAltarsMod.PinKept(ScreenKind.Chat),
+            "while typing in the game's chat the pin stays, and Escape, Backspace and the arrows are the chat's");
+        Check(new[] { ScreenKind.Inventory, ScreenKind.Map, ScreenKind.PauseMenu, ScreenKind.Storage, ScreenKind.Dialog, ScreenKind.Crafting }
+                  .All(k => !MoreFlameAltarsMod.PinKeysLive(k) && !MoreFlameAltarsMod.PinKept(k)),
+            "a game menu takes the keys at once and ends the pin");
+
         // ---- the view from above's lease: what to let go of after an answer, so the game's own view always comes back
         var held = new CameraLease(11, CameraEndpoint.Local, new EntityId(5), 1);
         var other = new CameraLease(12, CameraEndpoint.Local, new EntityId(5), 1);
