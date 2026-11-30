@@ -6,7 +6,7 @@ More Flame Altars (bases) for your world, from the first Flame level on. Optiona
 build areas around every altar. And a placement preview: while you place an altar, see its build area, its neighbours'
 areas and whether it would merge with their base, then pin it and look from above.
 
-> **Which version?** This README describes 0.5.0, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
+> **Which version?** This README describes 0.5.1, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
 > 0.2.0-dev.31.34, use **0.4.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no
 > placement preview). On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
@@ -243,6 +243,18 @@ each with when it applies. Admins (permission
 at once with `beyondSixteen` on, otherwise at the next start of the server, or of your game when you host) and set the
 world's Flame level. The window also has the `beyondSixteen` and `mergeBases` switches, with their warnings. Everyone else sees the same window, read only.
 
+**No chat?** A single-player game has none. Since 0.5.1 the same window opens two more ways:
+
+- **The pause menu:** press `Esc` and choose **Flame Altars**. When the pause menu has no room for mods' entries, Kiln
+  lists it in the Kiln menu under **Mods > Menu entries** instead.
+- **A key:** Kiln menu > **Keys** > More Flame Altars > "Flame Altars window". It has no key by default (the letters the
+  game leaves free are other mods' keys, and a Kiln key is taken from the game and from them), so pick one there. It
+  works in play, not while the chat or a game menu is up; pressed again, it closes the window.
+
+Both ask the server exactly as `/altars` does: everyone sees the window, and only players with
+`more-flame-altars.manage` can change anything (in your own single-player or hosted world, that is you). On a server
+that still runs 0.5.0 they open the window too; on a server without the mod a toast says it needs it there.
+
 Admin commands, also from the server console: `/altars set <altars|extraAltars|waterSources|extraWaterSources|beyondSixteen|mergeBases|buildArea> <value>`
 (use 0 or 1 for `beyondSixteen` and `mergeBases`, 100 to 200 for `buildArea`) and `/altars flame <level>`. They use the same `more-flame-altars.manage` permission
 as the window. From the console, `/altars` prints a one-line summary.
@@ -257,6 +269,15 @@ rewrite the game's files or your save: remove the mod and the next start has the
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.1, offline only (`tests/Offline`, 4247 checks; no lab, no real game): the ask for the window is a Refresh on the
+wire, the same bytes as 0.5.0's but its level, and only a Refresh asks (the window's own Refresh and Flame level 1 never
+open it); the plain state a 0.5.0 server sends back opens the window in the game that asked and uses the ask up, a later
+state does not open it again, and an ask older than 10 s, from another world or from before leaving the server opens
+nothing; the key has no default and works only in play (never in the chat or a game menu). Read in 0.5.0's code: a
+server answers every Refresh with the state and reads no level on it, while an action it does not know would answer a
+player who may not manage "Only admins may change this" and an admin nothing, so the ask is no new action. **Not seen
+in a real game:** the pause menu's entry, the key, and the window opened by them.
 
 0.5.0, offline only (`tests/Offline`, 4214 checks; no lab, no real game). The merge prediction: zones that touch count
 as one base, a centimetre apart does not, the 1.5 m edge, two bases joined, the first upgrade level that reaches a
@@ -402,6 +423,10 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.1**: the Flame Altars window without the chat (a single-player game has none): **Flame Altars** in the game's
+  pause menu (`Esc`; Kiln menu > Mods > Menu entries when the pause menu has no room for it), and a key for it in the
+  Kiln menu's Keys page (More Flame Altars > "Flame Altars window"; no key by default). Same window and permissions as
+  `/altars`; works with a 0.5.0 server too. See [/altars](#altars).
 - **0.5.0**: the placement preview (see [Placement preview](#placement-preview)): while you hold a Flame Altar, its
   build area, the nearby altars' areas with their names, and whether it would be a separate base or merge with one
   (also after an upgrade, HadToRegister's idea); `F5` pins it and looks from above, with every upgrade level's area,
