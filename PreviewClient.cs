@@ -258,7 +258,7 @@ public sealed partial class MoreFlameAltarsMod
         if (_pin is not null && _pvDead) Unpin(null);  // died while pinned: the game's own view, for the respawn
         var show = cfg.PlacementPreview && holding == true;
         _pvScreen = Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
-        keys.Pin.Enabled = keys.PinPad.Enabled = show && PinKeysLive(_pvScreen);
+        keys.Pin.Enabled = keys.PinPad.Enabled = show && PreviewKeysLive();
         SetPinnedKeys();
         PlacingStep(now);
         if (!show)
@@ -290,8 +290,9 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>The pinned keys (and the clicks and Escape of the key listener) work only while pinned and in play.</summary>
     private void SetPinnedKeys()
     {
-        var on = _pin is not null && PinKeysLive(_pvScreen);
-        // a key held into the chat or a menu never reports its release to its switched-off binding: held keys need a new press
+        var on = _pin is not null && PreviewKeysLive();
+        // a key held into the chat, a menu or the Flame Altars window never reports its release to its switched-off
+        // binding: held keys need a new press
         if (_pin is not null && !on) _pvArmed.Clear();
         foreach (var b in _pvKeys!.Pinned) b.Enabled = on;
         _pvPinnedNow = on;
@@ -300,6 +301,13 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>The game's screen lets the pinned keys work: play (the HUD, a screen Kiln does not know, none known). Not the
     /// text chat, whose Escape, Backspace and arrows are the player's typing, nor a menu.</summary>
     internal static bool PinKeysLive(ScreenKind screen) => screen is ScreenKind.InGame or ScreenKind.Other or ScreenKind.None;
+
+    /// <summary>The preview's keys work: in play (<see cref="PinKeysLive"/>) and not while the Flame Altars window is open.
+    /// Kiln keeps a mod's key bindings firing while a mod's window has the input, so under the window (its key pressed
+    /// while an altar is pinned, or /altars) Space would place the pinned altar, WASD move it and the right stick pan it.</summary>
+    internal static bool PreviewKeysLive(ScreenKind screen, bool windowOpen) => PinKeysLive(screen) && !windowOpen;
+
+    private bool PreviewKeysLive() => PreviewKeysLive(_pvScreen, _window is { Open: true });
 
     /// <summary>The game's screen keeps the pin: play, and the text chat (its keys rest meanwhile). A menu ends it.</summary>
     internal static bool PinKept(ScreenKind screen) => PinKeysLive(screen) || screen == ScreenKind.Chat;
@@ -446,7 +454,7 @@ public sealed partial class MoreFlameAltarsMod
             pin.Move(dx, dz, PreviewGeometry.PinSpeed * dt);
         }
         var pan = new Vector2(Axis(Held(keys.PanLeft), Held(keys.PanRight)), Axis(Held(keys.PanUp), Held(keys.PanDown)));
-        if (PinKeysLive(_pvScreen) && PadInput.Available && PadInput.Read() is { Connected: true } pad && pad.RightStick != Vector2.Zero)
+        if (PreviewKeysLive() && PadInput.Available && PadInput.Read() is { Connected: true } pad && pad.RightStick != Vector2.Zero)
             pan += new Vector2(pad.RightStick.X, -pad.RightStick.Y);  // the stick's y grows upwards, the screen's downwards
         if (pan != Vector2.Zero)
         {

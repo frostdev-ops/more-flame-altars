@@ -147,7 +147,8 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
 | Cancel | `Esc`, right click or `F5` | `B` |
 
 Every key can be changed in the Kiln menu's **Keys** page (`More Flame Altars`), except the clicks and `Esc`. The keys
-of a pinned altar only work while it is pinned, so in play `W`, `Space` and the rest are the game's as always. On a
+of a pinned altar only work while it is pinned, so in play `W`, `Space` and the rest are the game's as always; they also
+rest while the Flame Altars window is open (since 0.5.1). On a
 controller the left stick still walks your character while the altar is pinned (Kiln can't hold it yet); the view and
 the pin stay where they are.
 
@@ -270,11 +271,13 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.1, offline only (`tests/Offline`, 4247 checks; no lab, no real game): the ask for the window is a Refresh on the
+0.5.1, offline only (`tests/Offline`, 4268 checks; no lab, no real game): the ask for the window is a Refresh on the
 wire, the same bytes as 0.5.0's but its level, and only a Refresh asks (the window's own Refresh and Flame level 1 never
 open it); the plain state a 0.5.0 server sends back opens the window in the game that asked and uses the ask up, a later
 state does not open it again, and an ask older than 10 s, from another world or from before leaving the server opens
-nothing; the key has no default and works only in play (never in the chat or a game menu). Read in 0.5.0's code: a
+nothing; the key has no default and works only in play (never in the chat or a game menu); the placement preview's
+keys rest while the window is open (Kiln keeps a mod's keys working under a mod's window, so `Space` would have placed
+a pinned altar from under it). Read in 0.5.0's code: a
 server answers every Refresh with the state and reads no level on it, while an action it does not know would answer a
 player who may not manage "Only admins may change this" and an admin nothing, so the ask is no new action. **Not seen
 in a real game:** the pause menu's entry, the key, and the window opened by them.

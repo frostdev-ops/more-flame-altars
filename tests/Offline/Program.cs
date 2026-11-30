@@ -756,6 +756,19 @@ RunPath("the window without the chat", () =>
     foreach (var kind in Enum.GetValues<ScreenKind>())
         Check(MoreFlameAltarsMod.WindowKeyLive(kind) == (kind is ScreenKind.InGame or ScreenKind.Other or ScreenKind.None),
             $"the window key in {kind}: only in play, never in the chat or a menu");
+
+    // the placement preview's keys rest under the window: Kiln keeps a mod's bindings firing while a mod's window has the
+    // input, and the window key opens it with an altar pinned too (Space would place that altar from under the window)
+    foreach (var kind in Enum.GetValues<ScreenKind>())
+        Check(!MoreFlameAltarsMod.PreviewKeysLive(kind, windowOpen: true) &&
+              MoreFlameAltarsMod.PreviewKeysLive(kind, windowOpen: false) == MoreFlameAltarsMod.PinKeysLive(kind),
+            $"the preview's keys in {kind}: never under the open window, else as the pinned keys");
+    modType.GetField("_pvScreen", instance)!.SetValue(mod, ScreenKind.InGame);
+    bool PreviewKeys() => (bool)Call(mod, "PreviewKeysLive")!;
+    w.Show();
+    Check(!PreviewKeys(), "in play with the window open, the pinned altar's keys rest");
+    w.Hide();
+    Check(PreviewKeys(), "the window closed, they work again");
 });
 
 if (failures.Count > 0)
