@@ -679,6 +679,12 @@ public sealed partial class MoreFlameAltarsMod
 
     private static string At(WorldPosition p) => $"({p.X:0.00}, {p.Y:0.00}, {p.Z:0.00})";
 
+    /// <summary>How to keep the character's own aim on the ground while pinned. Kiln reads the controller and holds none
+    /// of it, so the right stick that pans the view turns the game's camera, and with it that aim, as the mouse does.</summary>
+    private string AimAdvice() => _pvPadLast
+        ? "The right stick turns that aim as it pans the view: pan only a little, or pin nearer the spot."
+        : "The mouse turns that aim: pan with the arrow keys, not the mouse.";
+
     private static string AimWords(AimState a) => a.Read switch
     {
         AimRead.OnPin => $"on the pin ({a.Off:0.0} m)",
@@ -737,10 +743,9 @@ public sealed partial class MoreFlameAltarsMod
         if (aim.Read == AimRead.None)
         {
             // the game's server takes "an invalid cursor" from the player's own cursor, which has no spot now: it refuses
-            Refuse("Not placed: your character's own aim (hidden under the view from above: the mouse still turns it) is on " +
-                   "nothing, and the game judges a placement with it too. Unpin " +
-                   $"({Key(_pvPadLast ? _pvKeys!.PinPad : _pvKeys!.Pin)}), aim at the ground and pin again; pan with the arrow keys " +
-                   "or the right stick, not the mouse.", "the character's own aim is on nothing (the game's cursor has no spot)", seconds: 8);
+            Refuse("Not placed: your character's own aim (hidden under the view from above) is on nothing, and the game " +
+                   $"judges a placement with it too. Unpin ({Key(_pvPadLast ? _pvKeys!.PinPad : _pvKeys!.Pin)}), aim at the " +
+                   $"ground and pin again. {AimAdvice()}", "the character's own aim is on nothing (the game's cursor has no spot)", seconds: 8);
             return;
         }
         var at = pin.Pin;
@@ -841,8 +846,8 @@ public sealed partial class MoreFlameAltarsMod
             : _pvNoServer ? "This server has no More Flame Altars 0.5.0: the preview shows only the new altar's area."
             : pin is not null && _pvCamFailed ? $"The view from above is off here ({_pvCamWhy}); the pin works in the normal view."
             : pin is not null && _pvAim.Read == AimRead.None
-                ? $"The mouse turned your character's own aim off the ground (it is hidden under this view), and the game places " +
-                  $"only while it rests on the ground: unpin ({Key(_pvPadLast ? keys.PinPad : keys.Pin)}), aim and pin again"
+                ? $"Your character's own aim (hidden under this view) left the ground, and the game places only while it rests " +
+                  $"on the ground: unpin ({Key(_pvPadLast ? keys.PinPad : keys.Pin)}), aim and pin again. {AimAdvice()}"
             : null;
         if (altar is not { } a)
         {
@@ -883,7 +888,7 @@ public sealed partial class MoreFlameAltarsMod
             var reach = _pvProbe is { Verdict: not ProbeVerdict.Unknown } p ? p.Distance : -1;
             probeText = v == ProbeVerdict.Valid
                 ? $"Looks placeable here (the game checks it when you place)" +
-                  (reach >= 0 ? $" · {reach:0.0} of {PreviewGeometry.AltarReachMetres:0} m from you" : "") +
+                  (reach >= 0 ? $" · {reach:0.0} of {PreviewGeometry.PlaceReachMetres:0.#} m from you" : "") +
                   (pin.Moved > 0.05 ? $" · moved {pin.Moved:0.0} m" : "")
                 : PreviewGeometry.Words(v, count, allowed, reach);
             probeTone = v switch { ProbeVerdict.Valid => SeparateTone, ProbeVerdict.Unknown => Neutral, _ => BadTone };

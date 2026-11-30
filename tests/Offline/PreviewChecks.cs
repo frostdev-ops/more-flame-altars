@@ -129,10 +129,15 @@ internal static class PreviewChecks
               PreviewGeometry.Reread(ProbeVerdict.Valid, -1) == ProbeVerdict.Valid,
             "a 0.5.0/0.5.1 server's 'valid' at 20 m is too far in a 0.5.2 game; other verdicts and an unknown distance stay");
         var tooFar = PreviewGeometry.Words(ProbeVerdict.TooFar, 3, 16, 9.34);
-        Check(tooFar.Contains("(9.3 m)") && tooFar.Contains("within 8 m of your character") && !tooFar.Contains("31"),
-            "too far: the distance and the game's 8 m, never 31 m");
-        Check(PreviewGeometry.Words(ProbeVerdict.TooFar, 3, 16) == "Too far from you: the game places a Flame Altar within 8 m of your character",
+        Check(tooFar.Contains("(9.3 m)") && tooFar.Contains("within 7.5 m of your character") && tooFar.Contains("the game's 8 m") &&
+              !tooFar.Contains("31"), "too far: the distance, the 7.5 m that turns it red and the game's 8 m, never 31 m");
+        Check(PreviewGeometry.Words(ProbeVerdict.TooFar, 3, 16) ==
+              "Too far from you: pin a Flame Altar within 7.5 m of your character (the game's 8 m, less a margin)",
             "too far with the distance unknown");
+        // 7.6 to 8 m is red: its words never say a reach it is within (0.5.2's first text: "(7.8 m): ... within 8 m")
+        var red = PreviewGeometry.Words(ProbeVerdict.TooFar, 3, 16, 7.8);
+        Check(PreviewGeometry.Judge(true, 7.8, 2, 16) == ProbeVerdict.TooFar && red.Contains("(7.8 m)") && !red.Contains("within 8 m"),
+            "7.8 m is too far, and its words name the 7.5 m it is past, not the 8 m it is within");
 
         // ---- 0.5.2: the character's own aim while pinned (the game's server takes four checks from it)
         var pinAt = new WorldPosition(100, 50, 100);
@@ -162,10 +167,10 @@ internal static class PreviewChecks
               O(BuildingInputState.Unknown, 10_600) == PlaceOutcome.Lost && O(BuildingInputState.Unknown, 6100, noServer: true) == PlaceOutcome.Lost,
             "Kiln can't say: the zones get their time, then it is lost");
         var notPlaced = PreviewGeometry.NotPlacedWords(5.24, new AimState(AimRead.OnPin, 0.4));
-        Check(notPlaced.Contains("5.2 of 8 m") && notPlaced.Contains("enemies nearby") && notPlaced.Contains("no-build area"),
-            "not placed with the aim on the pin: the reach it had, then the game's other checks");
+        Check(notPlaced.Contains("5.2 of 7.5 m") && notPlaced.Contains("enemies nearby") && notPlaced.Contains("no-build area"),
+            "not placed with the aim on the pin: the reach it had (of the hint's 7.5 m), then the game's other checks");
         var aimOff = PreviewGeometry.NotPlacedWords(-1, new AimState(AimRead.Off, 6));
-        Check(aimOff.Contains("6 m from the pin") && aimOff.Contains("pin again") && !aimOff.Contains("of 8 m"),
+        Check(aimOff.Contains("6 m from the pin") && aimOff.Contains("pin again") && !aimOff.Contains(" m)"),
             "not placed with the aim elsewhere: says so, the reach left out when unknown");
         Check(PreviewGeometry.NotPlacedWords(3, new AimState(AimRead.None, -1)).Contains("was on nothing"), "not placed with the aim on nothing");
 

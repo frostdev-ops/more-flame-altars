@@ -378,7 +378,7 @@ internal static class PreviewGeometry
     internal static string NotPlacedWords(double reach, AimState aim)
     {
         var lead = "The game did not place the altar there" +
-                   (reach >= 0 ? $" (within your reach: {reach:0.0} of {AltarReachMetres:0} m)" : "");
+                   (reach >= 0 ? $" (within your reach: {reach:0.0} of {PlaceReachMetres:0.#} m)" : "");
         return aim.Read switch
         {
             AimRead.Off => $"{lead}. Your character's own aim (hidden under the view from above) was {aim.Off:0} m from the pin, " +
@@ -534,8 +534,9 @@ internal static class PreviewGeometry
     internal static string Words(ProbeVerdict v, int altars, int allowed, double distance = -1) => v switch
     {
         ProbeVerdict.NoGround => "No ground here",
-        ProbeVerdict.TooFar => $"Too far from you{(distance >= 0 ? $" ({distance:0.0} m)" : "")}: the game places a Flame Altar " +
-                               $"within {AltarReachMetres:0} m of your character",
+        // the number that turns it red (PlaceReachMetres), so 7.8 m is never "too far" from a reach that reads 8 m
+        ProbeVerdict.TooFar => $"Too far from you{(distance >= 0 ? $" ({distance:0.0} m)" : "")}: pin a Flame Altar within " +
+                               $"{PlaceReachMetres:0.#} m of your character (the game's {AltarReachMetres:0} m, less a margin)",
         ProbeVerdict.Limit => $"Altar limit reached ({altars} of {allowed})",
         ProbeVerdict.Unknown => "Checking the spot...",
         _ => "",
