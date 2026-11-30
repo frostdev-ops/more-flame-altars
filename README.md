@@ -330,7 +330,7 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.2, offline only (`tests/Offline`, 4414 checks; no lab, no real game). Read in the game (client 26430625, static): the
+0.5.2, offline only (`tests/Offline`, 4416 checks; no lab, no real game). Read in the game (client 26430625, static): the
 Flame Altar's item data (`restrictDistance` on, `maxDistance` and `maxHorizontalDistance` 8 m, the same on the dedicated
 server, build 26430253) and the cursor check that applies it (the straight-line distance from the character to the
 centre of the altar's placement box, read from the item data at every step: client 0x292790, the hosted world's server
