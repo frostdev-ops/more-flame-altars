@@ -79,7 +79,10 @@ public sealed partial class MoreFlameAltarsMod
         public required KeyBinding PanUp, PanDown, PanLeft, PanRight, ZoomIn, ZoomOut, Closer, Farther, CloserPad, FartherPad;
         public required KeyBinding Place, PlacePad, CancelPad, Reset, ResetPad, OutlinesPad;
 
-        public IEnumerable<KeyBinding> Pinned =>
+        private KeyBinding[]? _pinned;
+
+        /// <summary>The keys of a pinned altar: on only while it is pinned.</summary>
+        public KeyBinding[] Pinned => _pinned ??=
         [
             Up, Down, Left, Right, UpPad, DownPad, LeftPad, RightPad, PanUp, PanDown, PanLeft, PanRight, ZoomIn, ZoomOut,
             Closer, Farther, CloserPad, FartherPad, Place, PlacePad, CancelPad, Reset, ResetPad, OutlinesPad,
@@ -353,6 +356,7 @@ public sealed partial class MoreFlameAltarsMod
     private void PreviewReset()
     {
         Unpin(null);
+        if (_pvKeys is { } keys) keys.Pin.Enabled = keys.PinPad.Enabled = false;
         _pvData = null;
         _pvFrame = null;
         _pvDraw?.Dispose();
