@@ -664,6 +664,9 @@ RunPath("switching the merge off while it is in effect", () =>
     }
 });
 
+// the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
+RunPath("placement preview", () => checks += PreviewChecks.Run());
+
 if (failures.Count > 0)
 {
     foreach (var f in failures) Console.WriteLine("FAILED " + f);

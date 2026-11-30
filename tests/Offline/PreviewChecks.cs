@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MIT
+// The placement preview's offline checks: the merge prediction (touching counts, the edge margin, two bases joined, the
+// first upgrade that merges, abandoned zones, mergeBases), the game's grouping of touching zones, the zone offset, the
+// inspection view (zoom steps, wheel, moves held within the bound, pan, reset), dashes, the screen-to-world direction, the
+// server's verdicts, the hint texts and the preview channel's messages (round trips and refusals).
+using System.Numerics;
+using Kiln;
+using MoreFlameAltars;
+
+internal static class PreviewChecks
+{
+    public static int Run()
+    {
+        var n = 0;
+        void Check(bool ok, string name)
+        {
+            if (!ok) throw new Exception("preview: " + name);
+            n++;
+        }
+        void Reject(Action decode, string name)
+        {
+            try { decode(); }
+            catch (NetFormatException) { n++; return; }
+            throw new Exception("preview: " + name);
+        }
+
+        var sizes = PreviewGeometry.GameSizes;  // 40, 80, 120, 160, 160 m
+        PreviewZone Zone(int key, double x, double z, double side = 40, bool abandoned = false, uint altar = 1, double y = 0) =>
+            new(altar, ZoneBox.Around(new WorldPosition(x, y, z), new Vector3((float)side)), abandoned, key, new WorldPosition(x, y, z), 1);
+
+        // ---- boxes: touching counts, a gap is the largest axis gap
+        var a = ZoneBox.Around(new WorldPosition(0, 0, 0), new Vector3(40));
+        Check(a.Touches(ZoneBox.Around(new WorldPosition(40, 0, 0), new Vector3(40))), "faces on each other touch (the game's rule: touching zones are one base)");
+        Check(!a.Touches(ZoneBox.Around(new WorldPosition(40.01, 0, 0), new Vector3(40))), "a centimetre apart does not touch");
+        Check(Math.Abs(a.Gap(ZoneBox.Around(new WorldPosition(45, 0, 50), new Vector3(40))) - 10) < 1e-9, "the gap is the largest axis gap (z 10 m, x 5 m)");
+        Check(!a.Touches(ZoneBox.Around(new WorldPosition(0, 50, 0), new Vector3(40))), "zones stacked 10 m apart in height do not touch");
+        Check(a.Gap(ZoneBox.Around(new WorldPosition(10, 0, 10), new Vector3(40))) < 0, "overlapping zones have a negative gap");
+
+        // ---- the prediction
+        var lake = new[] { Zone(0, 60, 0), Zone(0, 100, 0, altar: 2) };  // one base of two altars, 60 and 100 m east
+        var v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, lake, mergedWorld: false);
+        Check(v.Kind == MergeKind.Separate && v.Nearest == 0 && Math.Abs(v.NearestGap - 20) < 1e-9, "20 m from the nearest zone: a separate base");
+        Check(v.UpgradeLevel == 2 && v.UpgradeBases.SequenceEqual([0]), "at altar level 2 (80 m) it reaches the zone 60 m away: merges then");
+        v = PreviewGeometry.Predict(new WorldPosition(20, 0, 0), sizes, lake, false);
+        Check(v.Kind == MergeKind.Merge && v.Bases.SequenceEqual([0]) && v.UpgradeLevel == 0, "touching a zone of one base: merges with it, nothing more at upgrades");
+        v = PreviewGeometry.Predict(new WorldPosition(19, 0, 0), sizes, lake, false);
+        Check(v.Kind == MergeKind.Edge && v.Nearest == 0 && Math.Abs(v.NearestGap - 1) < 1e-9, "1 m short of touching: at the edge, may merge");
+        v = PreviewGeometry.Predict(new WorldPosition(18, 0, 0), sizes, lake, false);
+        Check(v.Kind == MergeKind.Separate, "2 m short is past the 1.5 m edge margin: separate");
+        var two = new[] { Zone(0, -40, 0), Zone(1, 40, 0, altar: 2) };
+        v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, two, false);
+        Check(v.Kind == MergeKind.Joins && v.Bases.SequenceEqual([0, 1]), "touching two bases: joins them into one");
+        v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, [Zone(0, 40, 0, abandoned: true)], false);
+        Check(v.Kind == MergeKind.Separate && v.Nearest == -1, "an abandoned altar's zone neither merges nor counts as nearest");
+        v = PreviewGeometry.Predict(new WorldPosition(5000, 0, 5000), sizes, lake, mergedWorld: true);
+        Check(v.Kind == MergeKind.MergedWorld && v.UpgradeLevel == 0, "with mergeBases' one base, every new altar joins it, wherever it stands");
+        v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, [], true);
+        Check(v.Kind == MergeKind.Separate, "a merged world with no zone near: separate (nothing to join here)");
+        v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), [], lake, false);
+        Check(v.Kind == MergeKind.Separate && v.UpgradeLevel == 2, "no sizes from the server: the game's own sizes");
+        var big = new[] { new Vector3(80), new Vector3(160), new Vector3(239), new Vector3(239), new Vector3(239) };
+        v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), big, lake, false);
+        Check(v.Kind == MergeKind.Merge, "buildArea 200: the first level's 80 m zone already reaches the zone 60 m away");
+        var far = new[] { Zone(3, 0, 300) };
+        v = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, far, false);
+        Check(v.Kind == MergeKind.Separate && v.UpgradeLevel == 0, "a base 300 m away: no upgrade reaches it");
+
+        // ---- the words
+        var names = new Dictionary<int, string> { [0] = "LakeShire", [1] = "  Hollow " };
+        string Name(int k) => PreviewGeometry.BaseName(k, names, two, new WorldPosition(0, 0, 0));
+        Check(Name(0) == "LakeShire" && Name(1) == "Hollow", "a base's name is the name a player gave its altar, trimmed");
+        Check(PreviewGeometry.BaseName(7, names, [Zone(7, 0, 85)], new WorldPosition(0, 0, 0)) == "the base 85 m north",
+            "an unnamed base is named by where it lies");
+        Check(PreviewGeometry.BaseName(7, names, [Zone(7, 60, 60)], new WorldPosition(0, 0, 0)) == "the base 85 m north-east",
+            "north-east, rounded");
+        Check(PreviewGeometry.Headline(PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, two, false), Name)
+              == "Would join LakeShire and Hollow into one base", "the headline names both bases");
+        var sep = PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, lake, false);
+        Check(PreviewGeometry.Headline(sep, Name) == "Separate base", "separate: the headline");
+        Check(PreviewGeometry.Upgrade(sep, Name) == "Upgraded to altar level 2, it would also merge with LakeShire", "the upgrade line names the level and the base");
+        Check(PreviewGeometry.Upgrade(PreviewGeometry.Predict(new WorldPosition(0, 0, 0), sizes, far, false),
+                  k => "Far") == "Nearest: Far, 260 m away; no upgrade reaches it", "no upgrade merges: the nearest base and its distance");
+        Check(PreviewGeometry.Headline(PreviewGeometry.Predict(new WorldPosition(19, 0, 0), sizes, lake, false), Name)
+              == "At the edge of LakeShire: may merge (within 1.0 m)", "the edge headline");
+        Check(PreviewGeometry.Words(ProbeVerdict.Limit, 16, 16) == "Altar limit reached (16 of 16)" &&
+              PreviewGeometry.Words(ProbeVerdict.Valid, 1, 2) == "", "the verdict words");
+
+        // ---- the game's grouping without the server's base list
+        var boxes = new[]
+        {
+            ZoneBox.Around(new WorldPosition(0, 0, 0), new Vector3(40)), ZoneBox.Around(new WorldPosition(500, 0, 0), new Vector3(40)),
+            ZoneBox.Around(new WorldPosition(40, 0, 0), new Vector3(40)), ZoneBox.Around(new WorldPosition(80, 0, 0), new Vector3(40)),
+            ZoneBox.Around(new WorldPosition(520, 0, 0), new Vector3(40)),
+        };
+        var g = PreviewGeometry.GroupByTouch(boxes);
+        Check(g.SequenceEqual([0, 1, 0, 0, 1]), "a chain of touching zones is one base; the key is its lowest index");
+        g = PreviewGeometry.GroupByTouch(boxes, [false, false, true, false, false]);
+        Check(g[2] == 2 && g[3] == 3 && g[0] == 0, "an abandoned zone breaks the chain and stands alone");
+
+        // ---- where a zone's centre lies relative to its altar
+        var off = PreviewGeometry.MedianOffset([
+            (new WorldPosition(0, 10, 0), new WorldPosition(0, 12, 0)), (new WorldPosition(5, 5, 5), new WorldPosition(5, 7, 5)),
+            (new WorldPosition(9, 9, 9), new WorldPosition(9, 70, 9))]);
+        Check(off == new Vector3(0, 2, 0), "the median offset ignores one odd altar");
+        Check(PreviewGeometry.MedianOffset([]) == Vector3.Zero, "no altar: the zone is centred on the altar");
+        Check(PreviewGeometry.MedianOffset([(new WorldPosition(0, 0, 0), new WorldPosition(0, 90, 0))]).Y == 20, "held within 20 m");
+        Check(PreviewGeometry.LevelOf(80, sizes) == 2 && PreviewGeometry.LevelOf(160, sizes) == 4 && PreviewGeometry.LevelOf(100, sizes) == 0,
+            "an altar's level from its zone (levels 4 and 5 share 160 m: the lower)");
+
+        // ---- the server's verdict
+        Check(PreviewGeometry.Judge(false, 5, 1, 16) == ProbeVerdict.NoGround, "no ground");
+        Check(PreviewGeometry.Judge(true, 5, 16, 16) == ProbeVerdict.Limit, "the limit");
+        Check(PreviewGeometry.Judge(true, 40, 2, 16) == ProbeVerdict.TooFar, "out of reach");
+        Check(PreviewGeometry.Judge(true, 30, 2, 16) == ProbeVerdict.Valid && PreviewGeometry.Judge(true, 3, -1, -1) == ProbeVerdict.Valid,
+            "within reach and below the limit (or the limit unknown)");
+
+        // ---- the inspection view
+        var view = new PinView(new WorldPosition(100, 50, 200), sizes);
+        view.SetLens(60, 16 / 9.0);
+        var h1 = view.Height;
+        Check(view.ZoomLevel == 1 && Math.Abs(h1 - (20 * 1.12 + 4) / Math.Tan(Math.PI / 6)) < 1e-6, "pinned: fitted to the first level's 40 m area");
+        view.Step(1);
+        Check(view.ZoomLevel == 2 && view.Height > h1, "a zoom step out: the second level's area");
+        view.Step(10);
+        Check(view.ZoomLevel == 5, "zoom steps stop at level 5");
+        view.Step(-10);
+        Check(view.ZoomLevel == 1 && Math.Abs(view.Height - h1) < 1e-9, "and at level 1");
+        view.Wheel(3);
+        Check(view.ZoomLevel == 0 && view.Height < h1, "the wheel zooms in between the steps");
+        view.Wheel(-200);
+        Check(view.Height <= PreviewGeometry.FitHeight(160, 60, 16 / 9.0) * 1.6 + 1e-9, "the wheel stops a little past the largest area");
+        view.Wheel(500);
+        Check(view.Height == PreviewGeometry.MinHeight, "and at the lowest height");
+        view.Step(1);
+        Check(view.ZoomLevel == 2, "a step after the wheel goes from the nearest level");
+        var rev = view.MoveRevision;
+        Check(view.Move(1, 0, 10) && Math.Abs(view.Pin.X - 110) < 1e-9 && view.MoveRevision == rev + 1, "a move east");
+        Check(view.Move(1, 0, 50) && Math.Abs(view.Moved - PreviewGeometry.MoveRadius) < 1e-9, "held within the move bound");
+        Check(!view.Move(1, 0, 5), "at the bound, a move outward does nothing");
+        Check(view.Move(-1, 0, 5) && Math.Abs(view.Moved - (PreviewGeometry.MoveRadius - 5)) < 1e-9, "a move back inward works");
+        var mr = view.MoveRevision;
+        view.SetGround(mr - 1, 999);
+        Check(view.Pin.Y == 50, "a ground answer for an older move is ignored");
+        view.SetGround(mr, 47.5);
+        Check(view.Pin.Y == 47.5, "the ground answer for the latest move snaps the pin to it");
+        Check(view.Camera.Y == view.Target.Y + view.Height && view.Camera.X == view.Target.X, "the camera is straight above its target");
+        view.Pan(500, 0);
+        Check(Math.Abs(view.PanX - 80) < 1e-9 && view.Target.X == view.Pin.X + 80, "the pan stays within the largest area");
+        view.Reset();
+        Check(view.Pin.X == 100 && view.Pin.Z == 200 && view.PanX == 0 && view.ZoomLevel == 1, "reset: back where it was pinned, first level");
+        Check(!new PinView(new WorldPosition(0, 0, 0), sizes).Move(double.NaN, 0, 1), "a NaN move is refused");
+
+        // ---- dashes and directions
+        Span<(float A, float B)> dashes = stackalloc (float, float)[64];
+        var count = PreviewGeometry.Dashes(10, 1, 32, 0, dashes);
+        Check(count == 5 && dashes[0] == (0f, 0.1f) && Math.Abs(dashes[4].B - 0.9f) < 1e-6, "1 m dashes on 10 m: five dashes");
+        count = PreviewGeometry.Dashes(1000, 1, 16, 0, dashes);
+        Check(count <= 17 && count >= 16, "a long edge gets at most the asked number of (longer) dashes");
+        count = PreviewGeometry.Dashes(10, 1, 32, 0.25, dashes);
+        Check(count == 6 && dashes[0] == (0f, 0.05f) && dashes[5].B == 1f, "a shifted pattern (the crawl) starts and ends with part dashes");
+        Check(PreviewGeometry.Dashes(0, 1, 8, 0, dashes) == 0, "no length, no dashes");
+        var (dx, dz) = PreviewGeometry.ScreenToWorld(new Vector2(10, 0), new Vector2(0, -10), new Vector2(0, -1));
+        Check(Math.Abs(dx) < 1e-9 && Math.Abs(dz - 1) < 1e-9, "north-up view: screen up is north");
+        (dx, dz) = PreviewGeometry.ScreenToWorld(new Vector2(-10, 0), new Vector2(0, -10), new Vector2(1, 0));
+        Check(Math.Abs(dx + 1) < 1e-9 && Math.Abs(dz) < 1e-9, "a mirrored view: screen right is west");
+        (dx, dz) = PreviewGeometry.ScreenToWorld(Vector2.Zero, Vector2.Zero, new Vector2(1, 0));
+        Check(Math.Abs(dx - 1) < 1e-9 && Math.Abs(dz) < 1e-9, "no projection: north-up");
+        var fp = PreviewGeometry.Footprint(ZoneBox.Around(new WorldPosition(0, 100, 0), new Vector3(40)), 0);
+        Check(fp.Length == 4 && fp.All(p => p.Y == 80) && fp[0] == new WorldPosition(-20, 80, -20), "a footprint is held within the zone's own height");
+        Check(PreviewGeometry.Compass(1, 0) == "east" && PreviewGeometry.Compass(0, -1) == "south" && PreviewGeometry.Compass(-1, 1) == "north-west",
+            "compass words");
+
+        // ---- the messages
+        T Round<T>(T m) where T : INetMessage<T>
+        {
+            var w = new NetWriter();
+            m.Encode(w);
+            var r = new NetReader(w.WrittenSpan);
+            return T.Decode(ref r);
+        }
+        var ask = Round(new PreviewAsk(PreviewAskKind.Probe, 7, new WorldPosition(3000.5, 850.25, 1500)));
+        Check(ask.Kind == PreviewAskKind.Probe && ask.Seq == 7 && ask.Point == new WorldPosition(3000.5, 850.25, 1500), "an ask round trip");
+        Reject(() => Round(new PreviewAsk((PreviewAskKind)9, 1, new WorldPosition(0, 0, 0))), "an unknown ask kind");
+        Reject(() => Round(new PreviewAsk(PreviewAskKind.Zones, 1, new WorldPosition(double.NaN, 0, 0))), "a NaN point");
+        Reject(() => Round(new PreviewAsk(PreviewAskKind.Zones, 1, new WorldPosition(1e9, 0, 0))), "a point far outside the world");
+        var zoneWire = new PreviewZoneWire(1025, new WorldPosition(3800, 832.5, 1434), new Vector3(60), false, 3, new WorldPosition(3800, 832.5, 1434));
+        var zones = new PreviewZones(9, new WorldPosition(3790, 830, 1430), false, 5, 16, new Vector3(0, 0.5f, 0), sizes.ToArray(),
+            [zoneWire], ["", "", "", "LakeShire"]);
+        var back = Round(zones);
+        Check(back.Seq == 9 && back.Altars == 5 && back.AltarsAllowed == 16 && back.Zones.Single() == zoneWire && back.BaseNames[3] == "LakeShire" &&
+              back.Sizes.SequenceEqual(sizes) && back.Offset == new Vector3(0, 0.5f, 0), "a zones round trip");
+        Reject(() => Round(zones with { Sizes = sizes[..4] }), "four sizes: the game has five altar levels");
+        Reject(() => Round(zones with { Sizes = [new(40), new(80), new(120), new(160), new(0)] }), "a size of 0");
+        Reject(() => Round(zones with { Sizes = [new(40), new(80), new(120), new(160), new(float.PositiveInfinity)] }), "an infinite size");
+        Reject(() => Round(zones with { Zones = [zoneWire with { Half = new Vector3(-1) }] }), "a negative zone");
+        Reject(() => Round(zones with { Zones = [zoneWire with { Base = 500 }] }), "a base key past the zone count");
+        Reject(() => Round(zones with { Zones = Enumerable.Repeat(zoneWire, 129).ToArray() }), "more zones than the server sends");
+        Reject(() => Round(zones with { Offset = new Vector3(0, 50, 0) }), "an offset past 20 m");
+        Reject(() => Round(zones with { Altars = -5 }), "a negative altar count");
+        Check(Round(zones with { Altars = -1, AltarsAllowed = -1 }).Altars == -1, "an unknown count is -1");
+        var probe = Round(new PreviewProbe(4, true, new WorldPosition(1, 2, 3), ProbeVerdict.TooFar, 33.5f));
+        Check(probe.Seq == 4 && probe.Ground && probe.Verdict == ProbeVerdict.TooFar && probe.Distance == 33.5f, "a probe round trip");
+        Reject(() => Round(probe with { Verdict = (ProbeVerdict)9 }), "an unknown verdict");
+        Reject(() => Round(probe with { Distance = float.NaN }), "a NaN distance");
+        Check(Round(new PreviewHolding(true)).Holding && !Round(new PreviewHolding(false)).Holding, "holding round trips");
+        Check(PreviewWire.Cut(" Lake\nShire ") == "Lake Shire" && PreviewWire.Cut(null) == "", "a name on one line, trimmed");
+        var longName = new string('é', 100);
+        Check(System.Text.Encoding.UTF8.GetByteCount(PreviewWire.Cut(longName)) <= PreviewWire.NameBytes, "a long name is cut to fit");
+        var cut = PreviewWire.Cut(string.Concat(Enumerable.Repeat("\U0001F600", 40)));
+        Check(cut.Length % 2 == 0 && !char.IsHighSurrogate(cut[^1]) && System.Text.Encoding.UTF8.GetByteCount(cut) == 128,
+            "cutting never splits a character in two");
+        return n;
+    }
+}
