@@ -49,6 +49,15 @@ public sealed class Settings
              "areas lose saved building blocks in the game. Applies to new and placed altars from the next start."),
      Range(100, MoreFlameAltarsMod.BuildAreaCap), RequiresRestart]
     public int BuildArea { get; set; } = 100;
+
+    [Comment("Your game only. While you hold a Flame Altar to place, shows its build area where you aim, the build areas of " +
+             "the altars near it, and whether it would be a separate base or merge with one (also after an upgrade). F5 " +
+             "pins it and looks from above. Ctrl+F5 switches it (keys: Kiln menu > Keys).")]
+    public bool PlacementPreview { get; set; } = true;
+
+    [Comment("Your game only. The placement preview draws the outlines and names of the Flame Altars near it. Shift+F5 " +
+             "switches it.")]
+    public bool PreviewOutlines { get; set; } = true;
 }
 
 /// <summary>Raises the game's lists of Flame Altars and water sources per Flame level (keen::BalancingTable,
@@ -111,6 +120,8 @@ public sealed partial class MoreFlameAltarsMod : Mod
     public override void OnLoad()
     {
         OpenChannel();
+        OpenPreviewChannel();
+        if (Ui.Available && !Client.IsDedicatedServer) StartPreview();
         // OnBoot uses a separate instance, and already warned for this start's running setting.
         _buildAreaCapWarned = BuildAreaWarning(Cfg().Value.BuildArea).Length > 0;
         _observedSettings = Saved(Cfg());
@@ -268,7 +279,11 @@ public sealed partial class MoreFlameAltarsMod : Mod
         return on ? " With more than 16 altar zones, all altars are one base from the game's next rebuild of its bases." : "";
     }
 
-    public override void OnUnload() => BaseMergeHook.Release();
+    public override void OnUnload()
+    {
+        StopPreview();
+        BaseMergeHook.Release();
+    }
 
     /// <summary>Whether this side installs <see cref="BaseUiGuard"/>: every player's game, whatever its own settings (the
     /// server it joins decides how many altars a base holds, merged or not); a dedicated server has no base menus.</summary>

@@ -666,6 +666,18 @@ RunPath("switching the merge off while it is in effect", () =>
 
 // the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
 RunPath("placement preview", () => checks += PreviewChecks.Run());
+RunPath("the preview's server answer without a world", () =>
+{
+    // no Kiln services here (no world, no build zones, no table): the server still answers, with the game's own sizes
+    var z = (PreviewZones)Call(OfflineMod(), "ZonesNear", 3u, new WorldPosition(3000, 850, 1500))!;
+    Check(z.Seq == 3 && z.Zones.Length == 0 && z.Altars == -1 && z.AltarsAllowed == -1 && !z.MergedWorld &&
+          z.Sizes.SequenceEqual(PreviewGeometry.GameSizes) && z.Offset == System.Numerics.Vector3.Zero,
+        "zones with nothing to read: none, the count unknown, the game's sizes");
+    var w = new NetWriter();
+    z.Encode(w);
+    var r = new NetReader(w.WrittenSpan);
+    Check(PreviewZones.Decode(ref r).Sizes.Length == 5, "and the answer passes the client's decoder");
+});
 
 if (failures.Count > 0)
 {

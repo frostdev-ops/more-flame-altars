@@ -22,7 +22,9 @@
     <!-- Kiln.Hooks for beyondSixteen (the game's altar-limit function; off by default) and mergeBases (the game's base
          system, BaseMergeHook.cs): needs the advanced tier -->
     <KilnAdvanced>true</KilnAdvanced>
-    <KilnServices>Blocks;Quests;Network;Ui;Chat;Permissions;Hooks;Client;Assets</KilnServices>
+    <!-- the placement preview: Build (zones, sizes), Queries (the ground under a pinned altar), Players (the item in hand),
+         World (altar positions), Items (the names players gave their altars), Camera (the view from above) -->
+    <KilnServices>Blocks;Quests;Network;Ui;Chat;Permissions;Hooks;Client;Assets;Build;Queries;Players;World;Items;Camera</KilnServices>
     <KilnGameIds>None</KilnGameIds>
     <!-- BaseMergeHook.cs reads and writes the game's base system through pointers -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

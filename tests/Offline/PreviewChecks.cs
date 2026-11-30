@@ -138,14 +138,18 @@ internal static class PreviewChecks
         Check(view.Move(1, 0, 50) && Math.Abs(view.Moved - PreviewGeometry.MoveRadius) < 1e-9, "held within the move bound");
         Check(!view.Move(1, 0, 5), "at the bound, a move outward does nothing");
         Check(view.Move(-1, 0, 5) && Math.Abs(view.Moved - (PreviewGeometry.MoveRadius - 5)) < 1e-9, "a move back inward works");
-        var mr = view.MoveRevision;
-        view.SetGround(mr - 1, 999);
-        Check(view.Pin.Y == 50, "a ground answer for an older move is ignored");
-        view.SetGround(mr, 47.5);
-        Check(view.Pin.Y == 47.5, "the ground answer for the latest move snaps the pin to it");
+        view.SetGround(double.NaN);
+        Check(view.Pin.Y == 50, "a NaN ground is ignored");
+        view.SetGround(47.5);
+        Check(view.Pin.Y == 47.5, "the ground answer snaps the pin to it");
         Check(view.Camera.Y == view.Target.Y + view.Height && view.Camera.X == view.Target.X, "the camera is straight above its target");
+        var camRev = view.CameraRevision;
+        var cam = view.Camera;
+        view.Move(0, 1, 3);
+        Check(view.Camera == cam && view.CameraRevision == camRev, "moving the pinned altar leaves the camera where it is");
         view.Pan(500, 0);
-        Check(Math.Abs(view.PanX - 80) < 1e-9 && view.Target.X == view.Pin.X + 80, "the pan stays within the largest area");
+        Check(Math.Abs(view.PanX - 80) < 1e-9 && view.Target.X == view.Origin.X + 80 && view.CameraRevision == camRev + 1,
+            "the pan stays within the largest area around where it was pinned");
         view.Reset();
         Check(view.Pin.X == 100 && view.Pin.Z == 200 && view.PanX == 0 && view.ZoomLevel == 1, "reset: back where it was pinned, first level");
         Check(!new PinView(new WorldPosition(0, 0, 0), sizes).Move(double.NaN, 0, 1), "a NaN move is refused");
@@ -209,6 +213,16 @@ internal static class PreviewChecks
         var cut = PreviewWire.Cut(string.Concat(Enumerable.Repeat("\U0001F600", 40)));
         Check(cut.Length % 2 == 0 && !char.IsHighSurrogate(cut[^1]) && System.Text.Encoding.UTF8.GetByteCount(cut) == 128,
             "cutting never splits a character in two");
+
+        // ---- the preview's settings: each player's own, never on the window's wire
+        var settings = new MoreFlameAltars.Settings();
+        Check(settings.PlacementPreview && settings.PreviewOutlines, "the preview and its outlines are on by default");
+        Check(SettingIndex.Count == 7 && !SettingIndex.Paths.Contains("placementPreview") && !SettingIndex.Paths.Contains("previewOutlines"),
+            "the /altars window's messages carry the same seven settings as 0.4.x");
+        Check(MoreFlameAltarsMod.OnlyPreviewSettings(["placementPreview"]) && MoreFlameAltarsMod.OnlyPreviewSettings(["previewOutlines", "PlacementPreview"]),
+            "a change of the preview's switches alone applies nothing of the world's numbers");
+        Check(!MoreFlameAltarsMod.OnlyPreviewSettings(["previewOutlines", "altars"]) && !MoreFlameAltarsMod.OnlyPreviewSettings([]),
+            "a change with another setting in it (or an empty one) applies as before");
         return n;
     }
 }

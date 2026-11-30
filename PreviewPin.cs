@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 // The pinned altar and the top-down inspection view, as numbers: where the proposed altar stands (moved within a bound of
-// where it was pinned, its height from the server's ground answer), where the camera looks (panned within the largest
-// upgrade's area) and how high it sits (zoom steps fitted to each altar level's area, or the wheel). No game calls:
+// where it was pinned, its height from the server's ground answer), where the camera looks (over where it was pinned,
+// panned within the largest upgrade's area: moving the altar never moves the camera) and how high it sits (zoom steps
+// fitted to each altar level's area, or the wheel). No game calls:
 // PreviewClient.cs turns this into a camera request and drawing; tests/Offline/PreviewChecks.cs checks it.
 using System.Numerics;
 using Kiln;
@@ -30,8 +31,8 @@ internal sealed class PinView
     /// <summary>The altar level whose area the zoom fits now (1 to 5), 0 after a wheel zoom.</summary>
     public int ZoomLevel { get; private set; }
 
-    /// <summary>Bumped at every change the camera or the ground probe must follow.</summary>
-    public int Revision { get; private set; }
+    /// <summary>Bumped at every change of the camera (pan, zoom, lens).</summary>
+    public int CameraRevision { get; private set; }
 
     /// <summary>Bumped when the pin's x or z changed: the server is asked for the ground there.</summary>
     public int MoveRevision { get; private set; }
@@ -66,7 +67,7 @@ internal sealed class PinView
         var level = Math.Clamp(absolute ? delta : from + delta, 1, PreviewGeometry.Levels);
         ZoomLevel = level;
         Height = PreviewGeometry.FitHeight(Side(level), _fov, _aspect);
-        Revision++;
+        CameraRevision++;
     }
 
     /// <summary>The wheel: <paramref name="notches"/> in (positive) or out (negative).</summary>
@@ -77,7 +78,7 @@ internal sealed class PinView
         var max = PreviewGeometry.FitHeight(Side(PreviewGeometry.Levels), _fov, _aspect) * 1.6;
         Height = Math.Clamp(h, PreviewGeometry.MinHeight, Math.Max(PreviewGeometry.MinHeight, max));
         ZoomLevel = 0;
-        Revision++;
+        CameraRevision++;
     }
 
     /// <summary>Moves the proposed altar <paramref name="metres"/> along (dx, dz), held within
@@ -89,19 +90,17 @@ internal sealed class PinView
         if (Math.Abs(x - Pin.X) < 1e-6 && Math.Abs(z - Pin.Z) < 1e-6) return false;
         Pin = new WorldPosition(x, Pin.Y, z);
         MoveRevision++;
-        Revision++;
         return true;
     }
 
-    /// <summary>The ground the server found under the pin (only for the move it answered).</summary>
-    public void SetGround(int moveRevision, double y)
+    /// <summary>The ground the server found under the pin (the caller checks the answer is for about this spot).</summary>
+    public void SetGround(double y)
     {
-        if (moveRevision != MoveRevision || !double.IsFinite(y) || Math.Abs(y - Pin.Y) < 1e-4) return;
+        if (!double.IsFinite(y)) return;
         Pin = Pin with { Y = y };
-        Revision++;
     }
 
-    /// <summary>Moves the camera's target, held within the largest upgrade's area around the pin.</summary>
+    /// <summary>Moves the camera's target, held within the largest upgrade's area around where the altar was pinned.</summary>
     public void Pan(double dx, double dz)
     {
         if ((dx == 0 && dz == 0) || !double.IsFinite(dx) || !double.IsFinite(dz)) return;
@@ -109,7 +108,7 @@ internal sealed class PinView
         var (x, z) = PreviewGeometry.Clamp(0, 0, PanX + dx, PanZ + dz, bound);
         if (Math.Abs(x - PanX) < 1e-6 && Math.Abs(z - PanZ) < 1e-6) return;
         (PanX, PanZ) = (x, z);
-        Revision++;
+        CameraRevision++;
     }
 
     /// <summary>Back to where it was pinned, the camera over it at the first level's area.</summary>
@@ -121,8 +120,8 @@ internal sealed class PinView
         Step(1, absolute: true);
     }
 
-    /// <summary>What the camera looks at: the pin plus the pan.</summary>
-    public WorldPosition Target => new(Pin.X + PanX, Pin.Y, Pin.Z + PanZ);
+    /// <summary>What the camera looks at: where the altar was pinned, plus the pan.</summary>
+    public WorldPosition Target => new(Origin.X + PanX, Origin.Y, Origin.Z + PanZ);
 
     /// <summary>Where the camera is: straight above its target.</summary>
     public WorldPosition Camera => new(Target.X, Target.Y + Height, Target.Z);

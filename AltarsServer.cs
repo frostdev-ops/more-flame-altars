@@ -86,6 +86,8 @@ public sealed partial class MoreFlameAltarsMod
     private void OnConfigChanged(ConfigChangedEvent e)
     {
         if (_saving || e.ModId != Context.Info.Id) return;
+        // the placement preview's own switches (each player's own) change nothing of the world's numbers
+        if (OnlyPreviewSettings(e.Changed.Concat(e.PendingRestart))) return;
         Log.Info($"More Flame Altars: settings changed ({e.Source}): {ApplyNow()}");
     }
 
