@@ -124,8 +124,9 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
 - **Planning only:** the upgrade outlines show sizes; nothing is upgraded, protected, paid or counted.
 - **Multiplayer and dedicated servers:** the zones, names, sizes, the ground and the altar count come from the server's
   part of the mod, so a joined player sees what the server will decide. A server without More Flame Altars 0.5.0 sends
-  none: the preview then shows only the new altar's area and says so. It uses a channel of its own, so players with
-  0.4.4 keep joining a 0.5.0 server (and the other way round) as before, without the preview.
+  none: the preview then shows only the new altar's area and says so. Update the server and every player (Kiln's
+  default lets only the same version of the mod join). The preview has a channel of its own and the `/altars` window's
+  messages are 0.4.4's, so a server that lets other versions in (`versionMatch`) keeps the window working for them.
 
 | Pinned | Keyboard and mouse | Controller |
 |---|---|---|
