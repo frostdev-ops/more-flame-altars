@@ -118,9 +118,9 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   move in (16 m). Moving the altar leaves the view where it is; the altar sits on the ground the server finds under it,
   on hills too and on the floor under a roof, and the hint and the colours follow it: blue a base of its own, amber a
   merge, red where it can't go (no ground, out of your reach, or the world's altar limit). **Your reach is 8 m:** the
-  game places a Flame Altar only within 8 m of your character (its own rule for this item), so the hint shows how far
-  the pinned spot is ("5.2 of 8 m from you") and turns red past it; to place farther, unpin, walk closer and pin
-  again. The pin ends by itself when
+  game places a Flame Altar only within 8 m of your character (its own rule for this item, measured to the middle of
+  the altar's footprint), so the hint shows how far the pinned spot is ("5.2 of 7.5 m from you") and turns red past
+  7.5 m (the game's 8 m less a margin); to place farther, unpin, walk closer and pin again. The pin ends by itself when
   you put the altar away, open a game menu, die or end up far from it; in the text chat it stays, and the keys are the
   chat's while you type.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
@@ -133,8 +133,9 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   found the ground at its spot (a moment after it stops).
 - **Keep your mouse still while pinned:** the view from above is the picture only; the mouse still turns your
   character's own (hidden) aim, and the game judges part of a placement (the spot is valid, nothing in the way, not
-  too steep) with what is under that aim. Pan with the arrow keys or the right stick. If the aim leaves the ground,
-  the hint says so and placing waits: unpin, aim and pin again.
+  too steep) with what is under that aim. Pan with the arrow keys. On a controller the right stick turns that aim as
+  it pans the view (Kiln reads the controller but holds none of it), so pan only a little. If the aim leaves the
+  ground, the hint says so and placing waits: unpin, aim and pin again.
 - **Planning only:** the upgrade outlines show sizes; nothing is upgraded, protected, paid or counted.
 - **Multiplayer and dedicated servers:** the zones, names, sizes, the ground and the altar count come from the server's
   part of the mod, so a joined player sees what the server will decide. A server without More Flame Altars 0.5.0 sends
@@ -289,17 +290,19 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.2, offline only (`tests/Offline`, 4301 checks; no lab, no real game). Read in the game (client 26430625, static): the
-Flame Altar's item data (`restrictDistance` on, `maxDistance` 8 m) and the cursor check that applies it (the distance
-from the character to the centre of the altar's placement box); that the game has no rule against an altar inside
+0.5.2, offline only (`tests/Offline`, 4302 checks; no lab, no real game). Read in the game (client 26430625, static): the
+Flame Altar's item data (`restrictDistance` on, `maxDistance` 8 m) and the cursor check that applies it (the straight-line
+distance from the character to the centre of the altar's placement box; the dedicated server has the same check); that
+the game has no rule against an altar inside
 another altar's area (no cursor flag or message for it; build areas are not no-build zones); that the hosted world's
 server cursor takes four checks from the player's own cursor; that a mod's config is written only on the mods' tick
-thread, the server world's in a hosted game. Offline: the 8 m reach (7.4 m placeable, 7.6 m and 30 m not; a 0.5.1
-server's "placeable" at 20 m is too far in a 0.5.2 game), the character's own aim (none, on the pin, off it), what a
+thread, the server world's in a hosted game. Offline: the reach (7.4 m placeable, 7.6 m and 30 m not; a 0.5.1
+server's "placeable" at 20 m is too far in a 0.5.2 game; 7.8 m says it is past 7.5 m, not within 8 m), the character's
+own aim (none, on the pin, off it), what a
 place request comes to (Kiln's states, the zones, a server without zones, Kiln losing track), the toasts' words, the
 switches written on the mods' tick (nothing on the calling thread, each press one flip, outlines too) and a switch on
 the same key as a working key (`Shift+A` is not `A`, `Ctrl+F5` is not `F5`). **Not seen in a real game:** placing from
-the pin (the owner's first try, 0.5.1, was refused by the game; 0.5.2 says why in `kiln.log`), the switches' toasts.
+the pin (our first try, 0.5.1, was refused by the game; 0.5.2 says why in `kiln.log`), the switches' toasts.
 
 0.5.1, offline only (`tests/Offline`, 4268 checks; no lab, no real game): the ask for the window is a Refresh on the
 wire, the same bytes as 0.5.0's but its level, and only a Refresh asks (the window's own Refresh and Flame level 1 never
@@ -458,9 +461,10 @@ too (then capped at 32), and the `/altars` window.
 
 - **0.5.2**: placing from the pin. The game places a Flame Altar only within **8 m** of your character (its own rule),
   and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than 8 m was refused by the game
-  with only a vague toast. The hint now shows the distance ("5.2 of 8 m from you"), turns red past it and does not
-  send the place. Your character's own aim, hidden under the view from above, must stay on the ground (the game
-  judges part of the placement with it): the hint and the toast say when it is not. Every place attempt and its
+  with only a vague toast. The hint now shows the distance ("5.2 of 7.5 m from you"), turns red past 7.5 m (the game's
+  8 m less a margin) and does not send the place. Your character's own aim, hidden under the view from above, must
+  stay on the ground (the game judges part of the placement with it; the mouse and a controller's right stick turn
+  it): the hint and the toast say when it is not. Every place attempt and its
   outcome is a line in `kiln.log`, and the toast says what the mod knows of why an altar was not placed. The preview's
   switches (`Ctrl+F5`, `Shift+F5`) did nothing in single player or a world you host (the setting was written off Kiln's
   tick thread and refused): they work there now, say "on"/"off" and log it, and a switch on the very same key as a key
