@@ -50,6 +50,10 @@ internal static class ReachChecks
         var comment = ((CommentAttribute)Attribute.GetCustomAttribute(reachProp, typeof(CommentAttribute))!).Text;
         Check(comment.Contains("next start") && comment.Contains("31 m") && comment.Contains("8 is the game's own") &&
               comment.Contains("server's value decides"), "the setting's text says when it applies, the crosshair's 31 m and who decides");
+        // the reach patch is boot content: Kiln's join check compares its fingerprint (another value: a warning, or a
+        // refusal under modSync refuse), so the text says so (review of 0.5.2's reach)
+        Check(comment.Contains("Kiln compares them when a player joins") && comment.Contains("refusal"),
+            "the setting's text says Kiln compares it at the join (a warning, or a refusal)");
         var at = SettingIndex.PlaceReach;
         int[] With(int reach) => [16, 0, 0, 0, 0, 1, 100, reach];
         Check(SettingIndex.Validate(With(8), out _) && SettingIndex.Validate(With(64), out _) && SettingIndex.Validate(With(32), out _),
@@ -101,6 +105,8 @@ internal static class ReachChecks
         Check(PreviewGeometry.Placeable(32) >= 15 + PreviewGeometry.MoveRadius && PreviewGeometry.Placeable(32) < 16 + PreviewGeometry.MoveRadius,
             "the default 32 m: a pin moved its full 16 m places from a spot up to 15 m away (not 16)");
         Check(PreviewGeometry.Placeable(32) > PreviewGeometry.ReachMetres, "the default 32 m covers the game's whole crosshair (31 m)");
+        Check(PreviewGeometry.ReachMetres + PreviewGeometry.MoveRadius == 47 && PreviewGeometry.Placeable(48) > 47,
+            "a pin is at most the crosshair's 31 m and its 16 m move from the character: a reach of 48 already covers it (the texts' 'about 48 m')");
         Check(PreviewGeometry.ProbeRadius >= MoreFlameAltarsMod.MaxReach, "the server rays the ground as far as the longest reach");
         Check(PreviewGeometry.SessionReach(-1) == 8 && PreviewGeometry.SessionReach(0) == 8 && PreviewGeometry.SessionReach(float.NaN) == 8 &&
               PreviewGeometry.SessionReach(32) == 32 && PreviewGeometry.SessionReach(5000) == PreviewGeometry.UnlimitedReach,

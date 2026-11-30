@@ -319,7 +319,8 @@ public sealed partial class MoreFlameAltarsMod
                            "room to move a pinned altar (F5) its full 16 m from a spot up to 15 m away.");
                 ui.TextWrapped("The game's own crosshair reaches at most 31 m whatever this says: farther spots are for the pin. " +
                                "Every player's game sets its own cursor from its own placeReach at its start, so set the same in " +
-                               "every player's game; the server's value decides what is placed.");
+                               "every player's game; the server's value decides what is placed. Kiln compares it when a " +
+                               "player joins: another value warns, or is refused on a server set to refuse other mod settings.");
                 ui.TextDisabled($"Applies {restart}.");
             }
 

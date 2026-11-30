@@ -54,7 +54,8 @@ public sealed class Settings
              "32 leaves room to move a pinned altar (F5) its full 16 m from a spot up to 15 m away. The game's own crosshair reaches at " +
              "most 31 m whatever this says, so farther spots are for the pin. Applies from the next start. On a server the " +
              "server's value decides what it places; every player's game sets its own cursor from its own value at its " +
-             "start, so keep them the same."),
+             "start, so keep them the same (Kiln compares them when a player joins, as for buildArea: a warning, or a " +
+             "refusal on a server set to refuse other mod settings)."),
      Range(MoreFlameAltarsMod.MinReach, MoreFlameAltarsMod.MaxReach), RequiresRestart]
     public int PlaceReach { get; set; } = 32;
 
