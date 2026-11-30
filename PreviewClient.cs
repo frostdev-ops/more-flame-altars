@@ -446,7 +446,7 @@ public sealed partial class MoreFlameAltarsMod
             pin.Move(dx, dz, PreviewGeometry.PinSpeed * dt);
         }
         var pan = new Vector2(Axis(Held(keys.PanLeft), Held(keys.PanRight)), Axis(Held(keys.PanUp), Held(keys.PanDown)));
-        if (PadInput.Available && PadInput.Read() is { Connected: true } pad && pad.RightStick != Vector2.Zero)
+        if (PinKeysLive(_pvScreen) && PadInput.Available && PadInput.Read() is { Connected: true } pad && pad.RightStick != Vector2.Zero)
             pan += new Vector2(pad.RightStick.X, -pad.RightStick.Y);  // the stick's y grows upwards, the screen's downwards
         if (pan != Vector2.Zero)
         {
