@@ -6,7 +6,7 @@ More Flame Altars (bases) for your world, from the first Flame level on. Optiona
 build areas around every altar. And a placement preview: while you place an altar, see its build area, its neighbours'
 areas and whether it would merge with their base, then pin it and look from above.
 
-> **Which version?** This README describes 0.5.1, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
+> **Which version?** This README describes 0.5.2, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
 > 0.2.0-dev.31.34, use **0.4.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no
 > placement preview). On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
@@ -117,13 +117,24 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   area and the area of every upgrade level (2 to 5) with their sizes, the nearby altars, and the circle the altar may
   move in (16 m). Moving the altar leaves the view where it is; the altar sits on the ground the server finds under it,
   on hills too and on the floor under a roof, and the hint and the colours follow it: blue a base of its own, amber a
-  merge, red where it can't go (no ground, out of your reach, or the world's altar limit). The pin ends by itself when
+  merge, red where it can't go (no ground, out of your reach, or the world's altar limit). **Your reach is 8 m:** the
+  game places a Flame Altar only within 8 m of your character (its own rule for this item), so the hint shows how far
+  the pinned spot is ("5.2 of 8 m from you") and turns red past it; to place farther, unpin, walk closer and pin
+  again. The pin ends by itself when
   you put the altar away, open a game menu, die or end up far from it; in the text chat it stays, and the keys are the
   chat's while you type.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
-  so the game's placement checks apply as for your own click (overlap stays allowed wherever the game allows it). `Esc`,
-  a right click, `B` or `F5` cancel. A toast says whether the altar was placed or the game refused the spot. A moved
-  altar is placed only once the server has found the ground at its spot (a moment after it stops).
+  so the game's placement checks apply as for your own click (an altar inside or next to another altar's area is
+  allowed: the game has no rule against it). `Esc`, a right click, `B` or `F5` cancel. A toast says whether the altar
+  was placed, and when not, what the mod knows of why: out of your reach, no ground, the altar limit, your own aim (see
+  below), or the game's other checks, which it does not tell mods (enemies nearby, a no-build area around villagers,
+  beds or camps, something in the way, steep ground). Every attempt and its outcome is also a line in `kiln.log`
+  ("pinned place #1: ..."), so a report can be read from the log. A moved altar is placed only once the server has
+  found the ground at its spot (a moment after it stops).
+- **Keep your mouse still while pinned:** the view from above is the picture only; the mouse still turns your
+  character's own (hidden) aim, and the game judges part of a placement (the spot is valid, nothing in the way, not
+  too steep) with what is under that aim. Pan with the arrow keys or the right stick. If the aim leaves the ground,
+  the hint says so and placing waits: unpin, aim and pin again.
 - **Planning only:** the upgrade outlines show sizes; nothing is upgraded, protected, paid or counted.
 - **Multiplayer and dedicated servers:** the zones, names, sizes, the ground and the altar count come from the server's
   part of the mod, so a joined player sees what the server will decide. A server without More Flame Altars 0.5.0 sends
@@ -148,13 +159,20 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
 
 Every key can be changed in the Kiln menu's **Keys** page (`More Flame Altars`), except the clicks and `Esc`. The keys
 of a pinned altar only work while it is pinned, so in play `W`, `Space` and the rest are the game's as always; they also
-rest while the Flame Altars window is open (since 0.5.1). On a
+rest while the Flame Altars window is open (since 0.5.1). Kiln matches modifiers exactly, so `Shift+A` on the preview
+switch is not the pinned altar's `A`. A switch (`Ctrl+F5`, `Shift+F5`) put on the very same key as a key that works at
+that moment (a pinned altar's key, the pin key) rests there, and a toast says which key wins. Each switch says
+"Placement preview on/off" (or the outlines') and is saved (since 0.5.2; before, it did nothing in single player or a
+world you host). On a
 controller the left stick still walks your character while the altar is pinned (Kiln can't hold it yet); the view and
 the pin stay where they are.
 
 What it can't do yet, and why: the outline follows the spot under the crosshair, not the game's own placement ghost
 (Kiln can't read the ghost yet), so at a base's edge the exact spot can differ by a little; and "can go here" covers the
-ground, your reach and the altar limit, while the game checks the rest when you place. The view from above needs Kiln's
+ground, your 8 m reach and the altar limit, while the game checks the rest when you place. Placing from the pin goes
+through Kiln's building input, which sends the pinned spot but keeps your own cursor's verdict for the spot under your
+aim (the game's server takes four checks from it); until Kiln judges the pinned spot itself, keep the aim on the
+ground where you pinned. The view from above needs Kiln's
 local camera (`camera.local_pose`, `camera.rendered_snapshot`), placing from the pin Kiln's building input
 (`client.building_input`); where one of them is off on a game build, that part stays off and the hint says why. The map
 shows no outlines (Kiln can't draw shapes on the game's map yet).
@@ -270,6 +288,18 @@ rewrite the game's files or your save: remove the mod and the next start has the
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.2, offline only (`tests/Offline`, 4301 checks; no lab, no real game). Read in the game (client 26430625, static): the
+Flame Altar's item data (`restrictDistance` on, `maxDistance` 8 m) and the cursor check that applies it (the distance
+from the character to the centre of the altar's placement box); that the game has no rule against an altar inside
+another altar's area (no cursor flag or message for it; build areas are not no-build zones); that the hosted world's
+server cursor takes four checks from the player's own cursor; that a mod's config is written only on the mods' tick
+thread, the server world's in a hosted game. Offline: the 8 m reach (7.4 m placeable, 7.6 m and 30 m not; a 0.5.1
+server's "placeable" at 20 m is too far in a 0.5.2 game), the character's own aim (none, on the pin, off it), what a
+place request comes to (Kiln's states, the zones, a server without zones, Kiln losing track), the toasts' words, the
+switches written on the mods' tick (nothing on the calling thread, each press one flip, outlines too) and a switch on
+the same key as a working key (`Shift+A` is not `A`, `Ctrl+F5` is not `F5`). **Not seen in a real game:** placing from
+the pin (the owner's first try, 0.5.1, was refused by the game; 0.5.2 says why in `kiln.log`), the switches' toasts.
 
 0.5.1, offline only (`tests/Offline`, 4268 checks; no lab, no real game): the ask for the window is a Refresh on the
 wire, the same bytes as 0.5.0's but its level, and only a Refresh asks (the window's own Refresh and Flame level 1 never
@@ -426,6 +456,15 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.2**: placing from the pin. The game places a Flame Altar only within **8 m** of your character (its own rule),
+  and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than 8 m was refused by the game
+  with only a vague toast. The hint now shows the distance ("5.2 of 8 m from you"), turns red past it and does not
+  send the place. Your character's own aim, hidden under the view from above, must stay on the ground (the game
+  judges part of the placement with it): the hint and the toast say when it is not. Every place attempt and its
+  outcome is a line in `kiln.log`, and the toast says what the mod knows of why an altar was not placed. The preview's
+  switches (`Ctrl+F5`, `Shift+F5`) did nothing in single player or a world you host (the setting was written off Kiln's
+  tick thread and refused): they work there now, say "on"/"off" and log it, and a switch on the very same key as a key
+  working at that moment rests with a toast (HadToRegister's report). Thanks to HadToRegister.
 - **0.5.1**: the Flame Altars window without the chat (a single-player game has none): **Flame Altars** in the game's
   pause menu (`Esc`; Kiln menu > Mods > Menu entries when the pause menu has no room for it), and a key for it in the
   Kiln menu's Keys page (More Flame Altars > "Flame Altars window"; no key by default). Same window and permissions as
