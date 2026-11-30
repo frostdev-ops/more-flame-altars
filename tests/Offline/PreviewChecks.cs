@@ -197,6 +197,16 @@ internal static class PreviewChecks
         pv.Reset();
         Check(pv.HeightKnown && pv.Pin == new WorldPosition(0, 10, 0), "back where it was pinned: at the crosshair's own height, not the last spot's");
 
+        // ---- the ground ray: from just above the pin's last ground, higher only where that starts inside the ground
+        Check(PreviewGeometry.ReadLowRay(true, 2.4) == GroundRead.Found, "a floor 2.4 m under the ray's start: the floor (a roof above is never reached)");
+        Check(PreviewGeometry.ReadLowRay(true, 0) == GroundRead.Higher && PreviewGeometry.ReadLowRay(true, 0.01) == GroundRead.Higher,
+            "a ray starting inside the ground (a rise steeper than a step): asked again from 30 m up");
+        Check(PreviewGeometry.ReadLowRay(true, null) == GroundRead.None, "nothing within 60 m down: no ground");
+        Check(PreviewGeometry.ReadLowRay(false, null) == GroundRead.Unknown,
+            "a ray the server could not run (its shared ray budget, an area not loaded): unknown, not 'no ground'");
+        Check(PreviewGeometry.GroundLow < 2.5 && PreviewGeometry.GroundLow >= PreviewGeometry.ProbeStepMetres * Math.Tan(Math.PI / 3),
+            "the low start stays under a room's ceiling and still follows a 60 degree slope from one probe to the next");
+
         // ---- the pin's probes: while it moves at most every 100 ms, while it stands once a second; far from it, it goes
         Check(PreviewGeometry.ProbeDue(moved: true, sinceAskMs: 100, now: 1000, next: 1000) &&
               !PreviewGeometry.ProbeDue(moved: true, sinceAskMs: 50, now: 1000, next: 1050), "a moving pin asks at most every 100 ms");

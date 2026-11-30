@@ -74,6 +74,15 @@ internal enum MergeKind : byte
 internal sealed record MergeVerdict(MergeKind Kind, IReadOnlyList<int> Bases, int Nearest, double NearestGap, int UpgradeLevel,
     IReadOnlyList<int> UpgradeBases);
 
+/// <summary>What the first ground ray under a pin says (<see cref="PreviewGeometry.ReadLowRay"/>).</summary>
+internal enum GroundRead : byte
+{
+    Found,
+    None,
+    Higher,
+    Unknown,
+}
+
 /// <summary>Whether the pinned spot can take an altar, as far as the mod can tell; the game decides at placing.</summary>
 public enum ProbeVerdict : byte
 {
@@ -158,6 +167,23 @@ internal static class PreviewGeometry
         if (Horizontal(p, point) > ProbeRadius) return new PreviewProbe(seq, false, point, ProbeVerdict.TooFar, (float)p.DistanceTo(point));
         return null;
     }
+
+    /// <summary>The ground ray under a pin starts <see cref="GroundLow"/> above its last ground, so a floor under a roof stays
+    /// the floor and a slope is followed from one probe to the next; where that start is inside the ground (a rise steeper
+    /// than a step), a second ray starts <see cref="GroundHigh"/> above. Both reach <see cref="GroundReach"/> down.</summary>
+    internal const double GroundLow = 2.2, GroundHigh = 30, GroundReach = 60;
+
+    /// <summary>The farthest a pin moves between two probes: its speed over a probe's interval (one client tick of up to
+    /// 100 ms more).</summary>
+    internal const double ProbeStepMetres = PinSpeed * (ProbeEveryMs + 100) / 1000.0;
+
+    /// <summary>Metres a second the pinned altar moves while a move key is held.</summary>
+    internal const double PinSpeed = 6;
+
+    /// <summary>What the first ground ray says: a surface, none within reach, started inside the ground (ask again from
+    /// higher), or not known this step (the server's shared ray budget, an area not loaded).</summary>
+    internal static GroundRead ReadLowRay(bool ok, double? hitDistance) =>
+        !ok ? GroundRead.Unknown : hitDistance is not { } d ? GroundRead.None : d <= 0.05 ? GroundRead.Higher : GroundRead.Found;
 
     /// <summary>A pinned altar asks for the ground now: it <paramref name="moved"/> since the last ask, or the last ask is
     /// <see cref="ProbeRefreshMs"/> old; never before <paramref name="next"/> (<see cref="ProbeEveryMs"/> after the last).</summary>

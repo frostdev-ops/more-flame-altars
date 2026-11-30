@@ -21,7 +21,6 @@ namespace MoreFlameAltars;
 public sealed partial class MoreFlameAltarsMod
 {
     private const string PreviewCategory = "More Flame Altars";
-    private const double PinSpeed = 6;           // metres a second the pinned altar moves while a move key is held
     private const long ZonesEveryMs = 5000;      // the zones are asked again this often while the preview shows
 
     // ------------------------------------------------------------------------------------------- shared with other threads
@@ -444,7 +443,7 @@ public sealed partial class MoreFlameAltarsMod
         if (move != Vector2.Zero)
         {
             var (dx, dz) = PreviewGeometry.ScreenToWorld(east, north, Vector2.Normalize(move));
-            pin.Move(dx, dz, PinSpeed * dt);
+            pin.Move(dx, dz, PreviewGeometry.PinSpeed * dt);
         }
         var pan = new Vector2(Axis(Held(keys.PanLeft), Held(keys.PanRight)), Axis(Held(keys.PanUp), Held(keys.PanDown)));
         if (PadInput.Available && PadInput.Read() is { Connected: true } pad && pad.RightStick != Vector2.Zero)
@@ -476,6 +475,7 @@ public sealed partial class MoreFlameAltarsMod
                 return;
             }
             if (PreviewGeometry.Horizontal(probe.At, pin.Pin) > 2) continue;  // for a spot the altar has moved away from
+            if (probe.Verdict == ProbeVerdict.Unknown && _pvProbe is { Verdict: not ProbeVerdict.Unknown }) continue;  // a step the server could not look
             _pvProbe = probe;
             // where it was pinned, the crosshair's own hit is the height (a refresh does not move it to the server's ray)
             if (probe.Ground && (pin.Moved > 0.05 || !pin.HeightKnown)) pin.SetGround(probe.At);

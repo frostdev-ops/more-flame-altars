@@ -162,9 +162,14 @@ public sealed partial class MoreFlameAltarsMod
         // a ground ray only near the asking player's character, and none where the server can't say where it is
         var me = AltarPosition(player);
         if (PreviewGeometry.ProbeRefusal(seq, point, me) is { } refused) return refused;
-        const double Above = 30, Down = 60;  // a pinned altar moves at most 16 m: hills within 30 m up or down
-        var r = Queries.GroundBelow(point with { Y = point.Y + Above }, Down);
-        var ground = r.Ok && r.Hit is not null;
+        // from just above the pin's last ground (a floor under a roof stays the floor), from higher up only where that ray
+        // starts inside the ground (PreviewGeometry.GroundLow)
+        var r = Queries.GroundBelow(point with { Y = point.Y + PreviewGeometry.GroundLow }, PreviewGeometry.GroundReach);
+        var read = PreviewGeometry.ReadLowRay(r.Ok, r.Hit?.Distance);
+        if (read == GroundRead.Higher) r = Queries.GroundBelow(point with { Y = point.Y + PreviewGeometry.GroundHigh }, PreviewGeometry.GroundReach);
+        if (read == GroundRead.Unknown || !r.Ok)  // not known this step: the pin keeps its height and asks again
+            return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, (float)me!.Value.DistanceTo(point));
+        var ground = r.Hit is not null;
         var at = ground ? r.Hit!.Position : point;
         var distance = (float)me!.Value.DistanceTo(at);
         var (altars, allowed) = AltarCountNow();
