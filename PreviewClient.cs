@@ -64,6 +64,7 @@ public sealed partial class MoreFlameAltarsMod
     private int _pvLocalHeld = -1, _pvProbeRev = -1, _pvPinGen;
     private long _pvLastTick, _pvHeldNext, _pvHostAskNext, _pvZonesNext, _pvProbeNext, _pvProbeAsked, _pvChanged, _pvOffScreenSince;
     private uint _pvPinSeq;  // the ask number when the altar was pinned
+    private WorldPosition _pvFace;  // where the player was when pinning: the placed altar faces there
     private volatile bool _pvDead;  // the local player's character is dead (a host learns it from its server part)
     private string _pvLastHeadline = "";
     private bool _pvNoServer, _pvWarned;
@@ -349,6 +350,7 @@ public sealed partial class MoreFlameAltarsMod
     {
         var sizes = _pvData?.Msg.Sizes ?? FallbackSizes();
         _pin = new PinView(at, sizes);
+        _pvFace = Render.Camera.Valid ? Render.Camera.Pivot : at;  // the game's own view still: about the character
         if (TryVisual(out var snap)) _pin.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
         _pvPinGen++;
         _pvCamFailed = false;
@@ -475,7 +477,8 @@ public sealed partial class MoreFlameAltarsMod
             }
             if (PreviewGeometry.Horizontal(probe.At, pin.Pin) > 2) continue;  // for a spot the altar has moved away from
             _pvProbe = probe;
-            if (probe.Ground) pin.SetGround(probe.At.Y);
+            // where it was pinned, the crosshair's own hit is the height (a refresh does not move it to the server's ray)
+            if (probe.Ground && (pin.Moved > 0.05 || !pin.HeightKnown)) pin.SetGround(probe.At);
         }
         CameraFollow(now);
     }
@@ -635,9 +638,16 @@ public sealed partial class MoreFlameAltarsMod
                 ToastKind.Warning, 4);
             return;
         }
+        if (!pin.HeightKnown)
+        {
+            // a moved altar has the height of its last ground answer: never placed at a guessed height
+            Hud.Toast("The ground under the moved altar isn't known yet: place it again in a moment, or put it back where you " +
+                      $"pinned it ({Key(_pvPadLast ? _pvKeys!.ResetPad : _pvKeys!.Reset)}).", ToastKind.Info, 4);
+            return;
+        }
         var at = pin.Pin;
-        var me = Render.Camera.Valid ? Render.Camera.Pivot : at;
-        var yaw = Math.Atan2(me.X - at.X, me.Z - at.Z);  // the altar faces the player
+        var me = _pvFace;
+        var yaw = Math.Atan2(me.X - at.X, me.Z - at.Z);  // the altar faces where the player stood when pinning
         BuildingInputResult r;
         try { r = BuildingInput.Place(at, Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)yaw)); }
         catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException)
@@ -662,10 +672,21 @@ public sealed partial class MoreFlameAltarsMod
         if (state is BuildingInputState.TimedOut or BuildingInputState.Cancelled)
         {
             _pvPlacing = null;
-            Hud.Toast($"The altar was not placed: Kiln could not hand the place to the game ({state}).", ToastKind.Warning, 5);
+            Hud.Toast(state == BuildingInputState.TimedOut
+                ? "The altar was not placed: the game did not take Kiln's building input in time."
+                : "The altar was not placed: Kiln's building input was cancelled.", ToastKind.Warning, 5);
             return;
         }
         if (state != BuildingInputState.Dispatched && now - p.Since < 6000) return;
+        if (_pvNoServer)
+        {
+            // no zones come from this server: it can't say whether the game placed it, so no "refused" either
+            _pvPlacing = null;
+            Hud.Toast(state == BuildingInputState.Dispatched
+                ? "Placed through the game's own building input; this server can't confirm it (it has no More Flame Altars 0.5.0)."
+                : "The altar was not placed: the game did not take Kiln's building input in time.", ToastKind.Info, 5);
+            return;
+        }
         if (!p.Asked1 && now - p.Since >= 800) { PreviewAskServer(new PreviewAsk(PreviewAskKind.Zones, ++_pvSeq, p.At)); p.Asked1 = true; }
         if (!p.Asked2 && now - p.Since >= 2500) { PreviewAskServer(new PreviewAsk(PreviewAskKind.Zones, ++_pvSeq, p.At)); p.Asked2 = true; }
         _pvPlacing = p;

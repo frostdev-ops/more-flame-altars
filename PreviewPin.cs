@@ -20,6 +20,14 @@ internal sealed class PinView
     /// <summary>The proposed altar: x and z as moved, y the last ground the server found there.</summary>
     public WorldPosition Pin { get; private set; }
 
+    /// <summary>Where the pin's height was found: where it was pinned (the crosshair's hit), else the server's last ground
+    /// answer.</summary>
+    public WorldPosition HeightFrom { get; private set; }
+
+    /// <summary>The pin's height is its own spot's (within 25 cm): it may be placed there. Moved from where its height was
+    /// found, the height is a guess until the server's ground answer for the new spot.</summary>
+    public bool HeightKnown => PreviewGeometry.Horizontal(HeightFrom, Pin) <= 0.25;
+
     /// <summary>The camera's target offset from the pin, metres east and north.</summary>
     public double PanX { get; private set; }
 
@@ -42,7 +50,7 @@ internal sealed class PinView
     public PinView(WorldPosition origin, IReadOnlyList<Vector3> sizes)
     {
         Origin = origin;
-        Pin = origin;
+        Pin = HeightFrom = origin;
         Sizes = sizes.Count >= PreviewGeometry.Levels ? sizes : PreviewGeometry.GameSizes;
         Step(1, absolute: true);
     }
@@ -93,11 +101,13 @@ internal sealed class PinView
         return true;
     }
 
-    /// <summary>The ground the server found under the pin (the caller checks the answer is for about this spot).</summary>
-    public void SetGround(double y)
+    /// <summary>The ground the server found at <paramref name="at"/>, under the pin or close to it (the caller checks the
+    /// answer is for about this spot): the pin's height from now on.</summary>
+    public void SetGround(WorldPosition at)
     {
-        if (!double.IsFinite(y)) return;
-        Pin = Pin with { Y = y };
+        if (!PreviewWire.Finite(at)) return;
+        Pin = Pin with { Y = at.Y };
+        HeightFrom = at;
     }
 
     /// <summary>Moves the camera's target, held within the largest upgrade's area around where the altar was pinned.</summary>
@@ -111,11 +121,11 @@ internal sealed class PinView
         CameraRevision++;
     }
 
-    /// <summary>Back to where it was pinned, the camera over it at the first level's area.</summary>
+    /// <summary>Back to where it was pinned, at the crosshair's height there, the camera over it at the first level's area.</summary>
     public void Reset()
     {
         if (Pin.X != Origin.X || Pin.Z != Origin.Z) MoveRevision++;
-        Pin = Origin with { Y = Pin.Y };
+        Pin = HeightFrom = Origin;
         (PanX, PanZ) = (0, 0);
         Step(1, absolute: true);
     }

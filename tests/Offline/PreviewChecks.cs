@@ -167,9 +167,9 @@ internal static class PreviewChecks
         Check(view.Move(1, 0, 50) && Math.Abs(view.Moved - PreviewGeometry.MoveRadius) < 1e-9, "held within the move bound");
         Check(!view.Move(1, 0, 5), "at the bound, a move outward does nothing");
         Check(view.Move(-1, 0, 5) && Math.Abs(view.Moved - (PreviewGeometry.MoveRadius - 5)) < 1e-9, "a move back inward works");
-        view.SetGround(double.NaN);
+        view.SetGround(view.Pin with { Y = double.NaN });
         Check(view.Pin.Y == 50, "a NaN ground is ignored");
-        view.SetGround(47.5);
+        view.SetGround(view.Pin with { Y = 47.5 });
         Check(view.Pin.Y == 47.5, "the ground answer snaps the pin to it");
         Check(view.Camera.Y == view.Target.Y + view.Height && view.Camera.X == view.Target.X, "the camera is straight above its target");
         var camRev = view.CameraRevision;
@@ -182,6 +182,20 @@ internal static class PreviewChecks
         view.Reset();
         Check(view.Pin.X == 100 && view.Pin.Z == 200 && view.PanX == 0 && view.ZoomLevel == 1, "reset: back where it was pinned, first level");
         Check(!new PinView(new WorldPosition(0, 0, 0), sizes).Move(double.NaN, 0, 1), "a NaN move is refused");
+
+        // ---- placing from the pin: never at a guessed height
+        var pv = new PinView(new WorldPosition(0, 10, 0), sizes);
+        Check(pv.HeightKnown, "where it was pinned, the height is the crosshair's own hit");
+        pv.Move(1, 0, 5);
+        Check(!pv.HeightKnown && pv.Pin.Y == 10, "moved: the height is a guess until the server's ground answer for that spot");
+        pv.SetGround(new WorldPosition(4.5, 12, 0));
+        Check(pv.Pin.Y == 12 && !pv.HeightKnown, "an answer for a spot 50 cm short sets the height, but it is not this spot's");
+        pv.SetGround(new WorldPosition(5, 12.5, 0));
+        Check(pv.HeightKnown && pv.Pin.Y == 12.5, "the spot's own answer: it may be placed");
+        pv.Move(0, 1, 1);
+        Check(!pv.HeightKnown, "moved again: a guess again");
+        pv.Reset();
+        Check(pv.HeightKnown && pv.Pin == new WorldPosition(0, 10, 0), "back where it was pinned: at the crosshair's own height, not the last spot's");
 
         // ---- the pin's probes: while it moves at most every 100 ms, while it stands once a second; far from it, it goes
         Check(PreviewGeometry.ProbeDue(moved: true, sinceAskMs: 100, now: 1000, next: 1000) &&
