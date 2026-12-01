@@ -349,12 +349,16 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.3, offline only (`tests/Offline`, 4455 checks; no lab, no real game): a rebuild with the merge off registers the
+0.5.3, offline only (`tests/Offline`, 4462 checks; no lab, no real game): a rebuild with the merge off registers the
 base system and writes nothing into it, the zone list's resize stays the game's own then, switching the merge on asks
 a registered system for a rebuild and a destroyed one (its resize to 0) is never written again; the watch is the
-rebuild and the resize only; the rejoin note and when it shows; the settings split (no setting in both blocks) and the
-log line; the server's merged altar zones after the reach on the wire: 4 more bytes, read by a copy of 0.5.2's decoder,
-and a 0.5.2 server's state read as "not said". Not checked, a real game only:
+rebuild and the resize only; with the merge off the resize allocates nothing and takes no lock (it serves seven other
+kinds of list in the game, temporaries among them); the rejoin note and when it shows (only in the world where the
+watch came late); the settings split (no setting in both blocks) and the log line; the server's merged altar zones
+after the reach on the wire: 4 more bytes, read by a copy of 0.5.2's decoder, and a 0.5.2 server's state read as "not
+said". Read in the game (client 26430625, static): both functions that destroy a base system resize its zone list to 0
+before they free it, so the watch forgets every destroyed system; the game calls the rebuild only when the world's
+zones changed. Not checked, a real game only:
 
 - a friend joining a world with 33 altar zones (hosted or on a server) sees one merged base without rejoining: the
   journal lists one base and comfort and base chests work at every altar;
