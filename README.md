@@ -291,6 +291,25 @@ Altars that touch or overlap count as one base in the game already ("extension a
 
 50 water sources is the most the game's own table gives, so the mod stays at or below it.
 
+## Joined games
+
+When you join a server, the server decides its world: the altar numbers (`altars`, `extraAltars`, `beyondSixteen`),
+whether more than 16 altar zones are one base (`mergeBases`), water sources, the build area and the reach it places
+within. Your own settings for those only count in worlds you host. Your game's own, also on a server: the placement
+preview's switches, your cursor's placing reach and the build-area table your game started with (each game reads
+`placeReach` and `buildArea` at its own start, so keep them the same as the server's).
+
+The `/altars` window says this in two blocks when you are joined: **Server decides**, with the server's values, and
+**Your game**, with yours, and next to each other whether the server has merged its bases and whether your game has.
+`kiln.log` gets one line on joining with the same.
+
+**Fixed in 0.5.3:** a player who joined a server that merges more than 16 altar zones into one base kept seeing the
+game's separate bases (16 altars where the host saw 33) until an altar was placed or removed: the game builds its bases
+before it hears about the server's merge, and the mod only rebuilt bases it had seen being built. Every player's game
+now watches its base rebuilds from its start (switched off: the game's own code runs), so it rebuilds them as one base
+as soon as the server says so. If your game could not watch them in time (a mod reloaded while in a world), the window
+and the log say "Rejoin to see the server's merged bases". Thanks to AlphaNovaLight for the report.
+
 ## /altars
 
 Type `/altars` in the chat. With the mod in your game, a window opens: the world's Flame level, the altars and water
@@ -329,6 +348,20 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.3, offline only (`tests/Offline`, 4455 checks; no lab, no real game): a rebuild with the merge off registers the
+base system and writes nothing into it, the zone list's resize stays the game's own then, switching the merge on asks
+a registered system for a rebuild and a destroyed one (its resize to 0) is never written again; the watch is the
+rebuild and the resize only; the rejoin note and when it shows; the settings split (no setting in both blocks) and the
+log line; the server's merged altar zones after the reach on the wire: 4 more bytes, read by a copy of 0.5.2's decoder,
+and a 0.5.2 server's state read as "not said". Not checked, a real game only:
+
+- a friend joining a world with 33 altar zones (hosted or on a server) sees one merged base without rejoining: the
+  journal lists one base and comfort and base chests work at every altar;
+- the window's two blocks read right when joined, and are not shown when hosting; the `joined a server` line in
+  `kiln.log`;
+- a game that only watches (never merges) behaves as before: placing and removing altars, base chests, comfort, and
+  leaving and joining worlds several times.
 
 0.5.2, offline only (`tests/Offline`, 4416 checks; no lab, no real game). Read in the game (client 26430625, static): the
 Flame Altar's item data (`restrictDistance` on, `maxDistance` and `maxHorizontalDistance` 8 m, the same on the dedicated
@@ -513,6 +546,12 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.3**: joined games. A player who joined a server (or a friend's world) that merges more than 16 altar zones
+  into one base saw the game's separate bases until an altar was placed or removed; every player's game now watches
+  its base rebuilds from its start and merges as soon as the server says so (see [Joined games](#joined-games)), or
+  says to rejoin when it could not. The `/altars` window, when joined, shows what the server decides with the server's
+  values and what is your game's own, and whether each side has merged its bases; `kiln.log` gets the same in one
+  line on joining. Thanks to AlphaNovaLight for the report.
 - **0.5.2**: the placing reach and placing from the pin. The game places a Flame Altar only within **8 m** of your
   character (its own rule), and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than
   8 m was refused by the game with only a vague toast. New `placeReach` (32 m by default, 8 to 64, at the next start)
