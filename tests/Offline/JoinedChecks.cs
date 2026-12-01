@@ -5,6 +5,7 @@
 // settings (the server decides, your game's own); the server's merged altar zones appended to AltarsState, read by a copy
 // of 0.5.2's decoder (Old052 below) and from a 0.5.2 server's bytes, both ways round.
 using System.Collections.Concurrent;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Kiln;
@@ -134,6 +135,60 @@ internal static class JoinedChecks
             setEnabled.Invoke(null, [false]);
             zoneLists.TryRemove(pb + zoneList, out _);
             Marshal.FreeHGlobal((nint)pb);
+        }
+
+        // ---- the resize is on a hot path (the game's resize for eight kinds of list, temporaries that every call of their
+        // function resizes to 0 among them): with the merge off it allocates nothing and takes no lock, also with a base
+        // system registered (a removal from the table locks a part of it, its lookup does not)
+        var vecArg = Expression.Parameter(typeof(nuint));
+        var capArg = Expression.Parameter(typeof(ulong));
+        var resize = Expression.Lambda<Func<nuint, ulong, bool>>(
+            Expression.Call(decide, vecArg, capArg, Expression.Constant(zonesKind, zonesKind.GetType())), vecArg, capArg).Compile();
+        var system = (nuint)Marshal.AllocHGlobal(size);
+        try
+        {
+            Marshal.Copy(new byte[size], 0, (nint)system, size);
+            var vec = system + zoneList;
+            Marshal.WriteInt64((nint)vec, (long)(vec + 0x30));
+            Marshal.WriteInt64((nint)(vec + 8), 16);
+            Marshal.WriteInt64((nint)(vec + 0x10), 16);
+            setEnabled.Invoke(null, [false]);
+            before.Invoke(null, [system, (nuint)0x10]);
+            Check(zoneLists.ContainsKey(vec), "a base system is registered for the hot-path checks");
+            // other lists' addresses: never read while the merge is off (none of them is the mod's)
+            const ulong others = 0x7000_0000_0000;
+            for (var i = 0; i < 64; i++) { resize((nuint)(others + (ulong)i * 32), 0); resize((nuint)(others + (ulong)i * 32), 20); }
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            var gameOwn = true;
+            for (var i = 0; i < 100_000; i++) gameOwn &= !resize((nuint)(others + (ulong)(i % 4096) * 32), (ulong)(i & 1) * 20);
+            Check(gameOwn && GC.GetAllocatedBytesForCurrentThread() == allocated,
+                "the merge off: the resize allocates nothing per call and leaves every other list to the game");
+            var tables = typeof(ConcurrentDictionary<nuint, byte>).GetField("_tables", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(zoneLists)!;
+            var locks = (object[])tables.GetType().GetField("_locks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tables)!;
+            var worker = new Thread(() =>
+            {
+                for (var i = 0; i < 4096; i++) { resize((nuint)(others + (ulong)i * 32), 0); resize((nuint)(others + (ulong)i * 32), 20); }
+            });
+            bool ran;
+            foreach (var l in locks) Monitor.Enter(l);
+            try
+            {
+                worker.Start();
+                ran = worker.Join(5000);
+            }
+            finally
+            {
+                foreach (var l in locks) Monitor.Exit(l);
+            }
+            worker.Join();
+            Check(ran, "the merge off: other lists' resizes (to 0 too) run while every lock of the registered systems' table is held");
+            Check(!resize(vec, 0) && !zoneLists.ContainsKey(vec), "the base system's own resize to 0 still forgets it");
+        }
+        finally
+        {
+            setEnabled.Invoke(null, [false]);
+            zoneLists.TryRemove(system + zoneList, out _);
+            Marshal.FreeHGlobal((nint)system);
         }
 
         // ---- the server's merged altar zones on the wire

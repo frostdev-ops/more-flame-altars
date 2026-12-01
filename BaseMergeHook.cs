@@ -241,8 +241,12 @@ internal static unsafe class BaseMergeHook
     /// function serves keeps the game's own answer.</summary>
     internal static bool Decide(nuint vec, ulong capacity, VecKind kind)
     {
-        // capacity 0 on a base system's zone list: its destructor (server 0x207930 / 0x207ad0): forget the system
-        if (capacity == 0 && _zoneLists.TryRemove(vec, out _)) _merged.TryRemove(vec - ZoneList, out _);
+        // capacity 0 on a base system's zone list: its destructor (server 0x207930 / 0x207ad0; client 26430625: both destroy
+        // functions, 0x46f180 and 0x46f320, resize it to 0 before they free the system): forget the system. The lookup
+        // first: this resize serves seven other kinds of list, temporaries resized to 0 by every call of their function
+        // among them, and a removal locks a part of the table where the lookup takes no lock (every player's game has the
+        // watch since 0.5.3)
+        if (capacity == 0 && _zoneLists.ContainsKey(vec) && _zoneLists.TryRemove(vec, out _)) _merged.TryRemove(vec - ZoneList, out _);
         if (Owns(vec, out var o))
         {
             if (capacity <= o.Kind.InlineCapacity) Shrink(vec, o, capacity);
