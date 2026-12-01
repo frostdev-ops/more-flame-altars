@@ -88,9 +88,9 @@ public sealed partial class MoreFlameAltarsMod
         var watching = BaseMergeHook.Watching;
         if (merge && !BaseMergeHook.Installed && !BaseMergeHook.Install(out var why))
             Log.Warn($"More Flame Altars: the server makes more than 16 altar zones one base, but this game cannot follow ({why})");
-        if (!watching && BaseMergeHook.Watching) _watchLate |= Client.InGame;
+        if (!watching && BaseMergeHook.Watching && Client.InGame) _watchLateSession = Client.ClientWorldSession;
         BaseMergeHook.SetEnabled(merge && BaseMergeHook.Installed);
-        if (!_rejoinSaid && RejoinNote(merge, BaseMergeHook.Enabled, BaseMergeHook.KnownSystems, _watchLate) is { } note)
+        if (!_rejoinSaid && RejoinNote(merge, BaseMergeHook.Enabled, BaseMergeHook.KnownSystems, WatchLateNow) is { } note)
         {
             _rejoinSaid = true;
             Log.Warn("More Flame Altars: " + note);

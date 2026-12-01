@@ -77,6 +77,9 @@ internal static class JoinedChecks
         Check(MoreFlameAltarsMod.RejoinNote(true, true, 1, true) is null, "a rebuild seen since: it merges, nothing to say");
         Check(MoreFlameAltarsMod.RejoinNote(true, true, 0, false) is null, "the watch was in from the start: the first rebuild merges");
         Check(MoreFlameAltarsMod.RejoinNote(false, false, 0, true) is null, "a server that does not merge");
+        Check(MoreFlameAltarsMod.WatchLate(lateSession: 3, session: 3), "the watch came late in this world: its bases were built unseen");
+        Check(!MoreFlameAltarsMod.WatchLate(3, 4) && !MoreFlameAltarsMod.WatchLate(0, 1) && !MoreFlameAltarsMod.WatchLate(0, 0),
+            "a later world (the next server joined) is built with the watch in, and a watch in from the start is never late");
         Check(MoreFlameAltarsMod.MergeMismatch(33, 0, rejoin) == rejoin, "server merged, this game not, too late: the rejoin note");
         Check(MoreFlameAltarsMod.MergeMismatch(33, 0, null) is { } soon && soon.Contains("next rebuild"), "server merged, this game not yet: it follows");
         Check(MoreFlameAltarsMod.MergeMismatch(0, 33, null) is { } stale && stale.Contains("no longer"), "this game still merged, the server not");

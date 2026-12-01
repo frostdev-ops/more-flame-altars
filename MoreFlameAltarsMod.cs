@@ -238,7 +238,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
             // switched off: the game's own functions run; the first rebuild registers the base system, so a merge this game
             // learns of on joining a server rebuilds the bases its client world built already (0.5.3)
             if (BaseMergeHook.InstallWatch(out var watch))
-                _watchLate = Client.InGame;
+                _watchLateSession = Client.InGame ? Client.ClientWorldSession : 0;
             else
                 Log.Info($"More Flame Altars: this game cannot watch its base rebuilds ({watch}): on a server that merges more than " +
                          "16 altar zones, rejoin if your game shows separate bases");
@@ -430,9 +430,15 @@ public sealed partial class MoreFlameAltarsMod : Mod
     /// may join a server that merges); a dedicated server merges by its own settings, as before.</summary>
     internal static bool WantsMergeWatch(ModSide side) => side == ModSide.Client;
 
-    /// <summary>The watch came in while a world was running (a mod reloaded in play, or only with the merge on joining):
-    /// the bases built before it were not seen.</summary>
-    private static bool _watchLate;
+    /// <summary>The client world in which the watch came in while it was running (a mod reloaded in play, or only with the
+    /// merge on joining): the bases built before it were not seen. 0: none. Only that world: the next one (the next server
+    /// joined, however this game left the last) is built with the watch in.</summary>
+    private static uint _watchLateSession;
+
+    /// <summary>The watch came in late in the world <paramref name="session"/> (<see cref="_watchLateSession"/>).</summary>
+    internal static bool WatchLate(uint lateSession, uint session) => lateSession != 0 && lateSession == session;
+
+    private static bool WatchLateNow => WatchLate(_watchLateSession, Client.ClientWorldSession);
 
     /// <summary>The altar zones merged into one base on this side now, 0 when no base system is merged (the offline
     /// checks set it).</summary>
