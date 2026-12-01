@@ -555,7 +555,8 @@ too (then capped at 32), and the `/altars` window.
   its base rebuilds from its start and merges as soon as the server says so (see [Joined games](#joined-games)), or
   says to rejoin when it could not. The `/altars` window, when joined, shows what the server decides with the server's
   values and what is your game's own, and whether each side has merged its bases; `kiln.log` gets the same in one
-  line on joining. Thanks to AlphaNovaLight for the report.
+  line on joining. Thanks to AlphaNovaLight for the report. The mod now has its own icon in the Kiln Launcher and in
+  Kiln's in-game menu (Kiln 0.2.0-dev.32.2 or newer).
 - **0.5.2**: the placing reach and placing from the pin. The game places a Flame Altar only within **8 m** of your
   character (its own rule), and 0.5.0/0.5.1 counted the crosshair's 31 m and let a pin move 16 m: a spot farther than
   8 m was refused by the game with only a vague toast. New `placeReach` (32 m by default, 8 to 64, at the next start)
