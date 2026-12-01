@@ -670,6 +670,10 @@ RunPath("placement preview", () => checks += PreviewChecks.Run());
 // placeReach (0.5.2): the boot patch, the maths at several reaches, the wire both ways: tests/Offline/ReachChecks.cs
 RunPath("placing reach", () => checks += ReachChecks.Run());
 
+// joined games (0.5.3): the merge watch, the rejoin note, the settings split, the merged zones on the wire:
+// tests/Offline/JoinedChecks.cs
+RunPath("joined games", () => checks += JoinedChecks.Run());
+
 // placeReach in the settings file and the window's saves: an older file gets the default, an older window's seven
 // settings keep the saved reach; the server tells its players the reach its game runs with
 RunPath("placing reach in the settings", () =>

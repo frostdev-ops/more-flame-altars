@@ -28,6 +28,10 @@ public sealed partial class MoreFlameAltarsMod
         Network.Disconnected += _ =>
         {
             if (!IsServerSide) BaseMergeHook.SetEnabled(false);  // a joined game merged because its server did
+            _serverMerges = false;
+            _rejoinSaid = false;
+            _joinAsked = false;
+            _joinLogPending = false;
             AltarLimitHook.SetServer(null);
             AltarLimitHook.SetRules(HookRules());
             ResetWindow();
@@ -60,6 +64,13 @@ public sealed partial class MoreFlameAltarsMod
     private void OnLimits(AltarsLimits m)
     {
         if (Hosted) return;  // a world this game hosts: its own server part answers, in this same process
+        if (!_joinAsked)
+        {
+            // the first limits of a connection: ask for the window's state once (not opening it), for the log line on
+            // joining (ApplyState) and so the window has the server's settings at once
+            _joinAsked = true;
+            _joinLogPending = _ch?.SendToServer(new AltarsRequest(AltarsAction.Refresh, new int[SettingIndex.Count], 0)) ?? false;
+        }
         FollowMerge(m.Merge);
         AltarLimitHook.SetServer(m.ByLevel);
         if (AltarLimitHook.Installed || !DiffersFromOwn(m.ByLevel)) return;
@@ -67,13 +78,29 @@ public sealed partial class MoreFlameAltarsMod
             Log.Warn($"More Flame Altars: the server allows other altar numbers than this game's own, but this game cannot follow ({why})");
     }
 
-    /// <summary>Client: merge the bases as the server does, or the two would disagree about which altar is in which base.</summary>
+    /// <summary>Client: merge the bases as the server does, or the two would disagree about which altar is in which base.
+    /// Switching it on asks every base system the watch has seen for a rebuild (BaseMergeHook.SetEnabled), so the bases
+    /// this game built before the server's word merge too (0.5.3). When the watch came too late to see them, the log and
+    /// the window say to rejoin.</summary>
     private void FollowMerge(bool merge)
     {
+        _serverMerges = merge;
+        var watching = BaseMergeHook.Watching;
         if (merge && !BaseMergeHook.Installed && !BaseMergeHook.Install(out var why))
             Log.Warn($"More Flame Altars: the server makes more than 16 altar zones one base, but this game cannot follow ({why})");
+        if (!watching && BaseMergeHook.Watching) _watchLate |= Client.InGame;
         BaseMergeHook.SetEnabled(merge && BaseMergeHook.Installed);
+        if (!_rejoinSaid && RejoinNote(merge, BaseMergeHook.Enabled, BaseMergeHook.KnownSystems, _watchLate) is { } note)
+        {
+            _rejoinSaid = true;
+            Log.Warn("More Flame Altars: " + note);
+        }
     }
+
+    /// <summary>Client: the server said it merges (its last limits); the rejoin note was logged; this connection asked for
+    /// the state once, and its first answer is logged (main thread).</summary>
+    private static volatile bool _serverMerges;
+    private bool _rejoinSaid, _joinAsked, _joinLogPending;
 
     private static bool DiffersFromOwn(byte[] server)
     {
@@ -232,7 +259,7 @@ public sealed partial class MoreFlameAltarsMod
             flame?.Level ?? -1, max, flame?.Altars ?? -1,
             allowed is null ? -1 : hooked ? AltarLimitHook.Answer((uint)flame!.Level, allowed.Altars) : Math.Min(allowed.Altars, AltarCap),
             flame?.WaterSources ?? -1, allowed?.WaterSources ?? -1,
-            running, saved, altarsBy.ToArray(), waterBy.ToArray(), AreaNow(), ReachSaid());
+            running, saved, altarsBy.ToArray(), waterBy.ToArray(), AreaNow(), ReachSaid(), MergedZonesNow());
     }
 
     /// <summary>One side of the build area at altar level 1 and up, in whole metres, as this game's table holds it now

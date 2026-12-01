@@ -21,6 +21,15 @@
 //     per base is BaseUiGuard's now, on every player's game; the index lists never need more than their 64.
 // What it costs: with more than 16 zones there is one base, so the base list shows one base, every base chest is shared by
 // all altars, and the bases' comfort, beds and the rest are one base's. Nothing is checked in a real game yet.
+//
+// Joined games (0.5.3, AlphaNovaLight's friend saw 16 altars where he saw 33): a player's game learns the server merges
+// only when it joins (MoreFlameAltarsMod.FollowMerge), after its client world built its bases; SetEnabled asks for a
+// rebuild only of base systems the rebuild detour has seen, so none were and nothing merged until an altar zone changed.
+// Every player's game now installs the watch at its start (InstallWatch: the rebuild detour and the zone list's resize,
+// both switched off, so the game's own functions run): the first rebuild registers the base system, and SetEnabled then
+// rebuilds it on the join. The resize detour is part of the watch because the base system's destructor tells the mod
+// through it that a system is gone (its resize to 0); without it SetEnabled would write into a freed system. The queries,
+// the add and BasesContains' mid hook come only with the merge itself (Install), as before.
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using Kiln;
@@ -64,10 +73,12 @@ internal static unsafe class BaseMergeHook
     }
 
     private static readonly List<HookHandle> _hooks = [];
+    private static bool _watching, _full;
     private static readonly ConcurrentDictionary<nuint, Owned> _owned = new();    // vectors whose storage is ours
     private static readonly ConcurrentDictionary<nuint, byte> _zoneLists = new();  // base systems' zone lists seen
     private static readonly ConcurrentDictionary<nuint, byte> _merged = new();     // base systems merged into one base now
     private static volatile bool _enabled;
+    private static bool _everEnabled;  // the merge was on at some time: only then does the unload ask for a rebuild
     private static long _rebuilds, _merges, _skippedBases, _queryHits, _staleLists, _mergedZones;
 
     /// <summary>The game's functions that get a detour (a managed handler that calls the original).</summary>
@@ -77,7 +88,12 @@ internal static unsafe class BaseMergeHook
     /// its callers keep values in registers across the call that a detour's handler does not give back.</summary>
     internal const string AtEntry = "BasesContains";
 
-    public static bool Installed => _hooks.Count > 0;
+    /// <summary>Every hook is in: the merge can be switched on.</summary>
+    public static bool Installed => _full;
+    /// <summary>The watch is in (the rebuild and the resize, <see cref="InstallWatch"/>), alone or with the rest.</summary>
+    public static bool Watching => _watching;
+    /// <summary>Base systems the rebuild has seen and not seen destroyed: the ones <see cref="SetEnabled"/> rebuilds.</summary>
+    public static int KnownSystems => _zoneLists.Count;
     public static bool Enabled => _enabled;
     public static long Rebuilds => Interlocked.Read(ref _rebuilds);
     public static long Merges => Interlocked.Read(ref _merges);
@@ -100,41 +116,75 @@ internal static unsafe class BaseMergeHook
     {
         if (_enabled == on) return;
         _enabled = on;
+        if (on) _everEnabled = true;
         foreach (var vec in _zoneLists.Keys) Interlocked.Decrement(ref *(int*)(vec - ZoneList + ZoneVersion));
     }
 
-    /// <summary>Installs the hooks once (tick thread or OnLoad). False with the reason when Kiln or this game build cannot.</summary>
-    public static bool Install(out string why)
+    /// <summary>The functions of the watch (<see cref="InstallWatch"/>): the rebuild (it registers each base system) and the
+    /// zone list's resize (the system's destructor's resize to 0 forgets it). The rest come with <see cref="Install"/>.</summary>
+    internal static readonly string[] Watched = ["BasesRebuild", "resize"];
+
+    /// <summary>Installs the watch once: the rebuild and the zone list's resize, which do nothing of their own while the merge
+    /// is off (the game's functions run; a rebuild registers its base system). Every player's game does this at its start,
+    /// so a merge it learns of on joining a server can rebuild the bases its client world built already (0.5.3). False with
+    /// the reason when Kiln or this game build cannot.</summary>
+    public static bool InstallWatch(out string why)
     {
         why = "";
-        if (_hooks.Count > 0) return true;
+        if (_watching) return true;
+        var added = new List<HookHandle>();
         try
         {
             if (!Hooks.Available) { why = "Kiln's hooks are not available on this game build"; return false; }
             GameSymbols.Load();
+            if (!Symbols.TryGet("more-flame-altars/BasesRebuild", out var rebuild)) { why = "the game's BasesRebuild function was not found on this game build"; return false; }
+            // the zone list's grow callback, set by the base system's constructor; it jumps to the list's resize function
+            const string ctor = "48 8D 81 60 13 00 00 48 89 81 30 13 00 00 48 8D 05 {grow:rel32} 48 89 81 48 13 00 00 48 8B C1 " +
+                                "4C 89 91 38 13 00 00 48 C7 81 40 13 00 00 10 00 00 00";
+            var resize = ResizeBehind((nuint)Symbols.Hole(ctor, Symbols.Find(ctor), "grow"));
+            added.Add(Hooks.Detour(resize, c => Resize(c, BaseZones)));
+            added.Add(Hooks.Detour(rebuild, Rebuild));
+            _hooks.AddRange(added);
+            _watching = true;
+            return true;
+        }
+        catch (Exception e)
+        {
+            foreach (var h in added) h.Remove();  // all or nothing
+            why = e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Installs every hook once (tick thread or OnLoad): the watch if it is not in yet, the add, the three queries and
+    /// BasesContains' mid hook. False with the reason when Kiln or this game build cannot (a watch already in stays).</summary>
+    public static bool Install(out string why)
+    {
+        why = "";
+        if (_full) return true;
+        if (!InstallWatch(out why)) return false;
+        var added = new List<HookHandle>();
+        try
+        {
             var at = new Dictionary<string, nuint>();
             foreach (var name in Detoured.Append(AtEntry))
             {
                 if (!Symbols.TryGet("more-flame-altars/" + name, out var a)) { why = $"the game's {name} function was not found on this game build"; return false; }
                 at[name] = a;
             }
-            // the zone list's grow callback, set by the base system's constructor; it jumps to the list's resize function
-            const string ctor = "48 8D 81 60 13 00 00 48 89 81 30 13 00 00 48 8D 05 {grow:rel32} 48 89 81 48 13 00 00 48 8B C1 " +
-                                "4C 89 91 38 13 00 00 48 C7 81 40 13 00 00 10 00 00 00";
             var targets = new List<(nuint At, DetourHandler Handler)>
             {
-                (ResizeBehind((nuint)Symbols.Hole(ctor, Symbols.Find(ctor), "grow")), c => Resize(c, BaseZones)),
-                (at["BasesRebuild"], Rebuild), (at["BasesAdd"], AddBase),
-                (at["BasesRegion"], Region), (at["BasesPoint"], Point), (at["BasesWater"], Water),
+                (at["BasesAdd"], AddBase), (at["BasesRegion"], Region), (at["BasesPoint"], Point), (at["BasesWater"], Water),
             };
-            foreach (var (target, handler) in targets) _hooks.Add(Hooks.Detour(target, handler));
-            _hooks.Add(Hooks.Mid(at[AtEntry], ContainsEntry));
+            foreach (var (target, handler) in targets) added.Add(Hooks.Detour(target, handler));
+            added.Add(Hooks.Mid(at[AtEntry], ContainsEntry));
+            _hooks.AddRange(added);
+            _full = true;
             return true;
         }
         catch (Exception e)
         {
-            foreach (var h in _hooks) h.Remove();  // all or nothing
-            _hooks.Clear();
+            foreach (var h in added) h.Remove();  // all or nothing (the watch stays)
             why = e.Message;
             return false;
         }
@@ -171,7 +221,9 @@ internal static unsafe class BaseMergeHook
         }
         // a merged base keeps base 0 with a mask the 16 zones left can hold, and the game is asked to rebuild its bases
         foreach (var pb in _merged.Keys) *(uint*)(pb + Records + RecordMask) = 0xFFFF;
-        foreach (var vec in _zoneLists.Keys) Interlocked.Decrement(ref *(int*)(vec - ZoneList + ZoneVersion));
+        // a game that only watched (the merge never on) has nothing of the mod in its bases: no rebuild asked
+        if (_everEnabled)
+            foreach (var vec in _zoneLists.Keys) Interlocked.Decrement(ref *(int*)(vec - ZoneList + ZoneVersion));
         _merged.Clear();
     }
 
@@ -280,6 +332,17 @@ internal static unsafe class BaseMergeHook
         var pb = call[0];
         var world = call[1];
         if (pb == 0 || world == 0) return call.CallOriginal();
+        var merging = BeforeRebuild(pb, world);
+        var result = call.CallOriginal();
+        if (merging) AfterRebuild(pb);
+        return result;
+    }
+
+    /// <summary>The rebuild's part before the game's own: registers the base system (also while the merge is off: the
+    /// watch), and with the merge on gives its zone list room for the world's zones. True when the merge is on (then
+    /// <see cref="AfterRebuild"/> runs after the game's rebuild); off, a list of ours goes back to the game's own storage.</summary>
+    internal static bool BeforeRebuild(nuint pb, nuint world)
+    {
         Interlocked.Increment(ref _rebuilds);
         LastSystem = pb;
         var vec = pb + ZoneList;
@@ -288,7 +351,7 @@ internal static unsafe class BaseMergeHook
         {
             if (Owns(vec, out var mine)) Shrink(vec, mine);
             _merged.TryRemove(pb, out _);
-            return call.CallOriginal();
+            return false;
         }
         var zones = *(ulong*)(world + (nuint)WorldZones + 8);
         if (zones > BaseZones.InlineCapacity && zones <= MaxZones && *(ulong*)(vec + VecCapacity) < zones)
@@ -296,11 +359,16 @@ internal static unsafe class BaseMergeHook
             if (Owns(vec, out var o)) Regrow(vec, o, zones);
             else if ((*(ulong*)(vec + VecAllocator) & ~1UL) == 0) Take(vec, BaseZones, zones);
         }
-        var result = call.CallOriginal();
+        return true;
+    }
+
+    /// <summary>After the game's rebuild with the merge on: more than 16 zones become one base.</summary>
+    internal static void AfterRebuild(nuint pb)
+    {
+        var vec = pb + ZoneList;
         var count = *(ulong*)(vec + VecCount);
         if (count > GameBases) Merge(pb, *(nuint*)(vec + VecPtr), count);
         else _merged.TryRemove(pb, out _);
-        return result;
     }
 
     /// <summary>All zones become base 0: its box spans them all, its mask has every zone the mask can hold (32), the other

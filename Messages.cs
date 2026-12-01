@@ -9,6 +9,8 @@
 // (AltarsState: the running and saved placeReach and the reach the server's game runs with; AltarsRequest: the edited
 // placeReach): Kiln.Network never checks that a decoder read every byte, so an older peer stops before it, and a 0.5.2 game
 // reads its absence as an older peer (the game's 8 m, nothing to edit; a request without it keeps the saved value).
+// Since 0.5.3 AltarsState carries the server's merged altar zones after the reach, the same way: 0.5.2 stops before it,
+// and a 0.5.3 game reads a state without it as a server that does not say (-1).
 using Kiln;
 
 namespace MoreFlameAltars;
@@ -85,11 +87,17 @@ internal static class SettingIndex
 /// game reads it now (empty when it cannot be read).</param>
 /// <param name="Reach">How far from the character the server's game places a Flame Altar now, in metres (0.5.2; the item
 /// data it runs with). -1: the server did not say (before 0.5.2: the game's 8 m, and no placeReach to edit).</param>
+/// <param name="MergedZones">The altar zones the server's game has merged into one base now (0.5.3): 0 when none is
+/// merged; -1: the server did not say (before 0.5.3).</param>
 public sealed record AltarsState(
     bool Open, bool CanManage, bool Hosted, bool Active, string Note,
     int FlameLevel, int FlameMax, int Altars, int AltarsAllowed, int Water, int WaterAllowed,
-    int[] Running, int[] Saved, byte[] AltarsByLevel, byte[] WaterByLevel, int[] AreaByAltarLevel, float Reach = -1) : INetMessage<AltarsState>
+    int[] Running, int[] Saved, byte[] AltarsByLevel, byte[] WaterByLevel, int[] AreaByAltarLevel, float Reach = -1,
+    int MergedZones = -1) : INetMessage<AltarsState>
 {
+    /// <summary>The most altar zones a state may say are merged (the world's list holds at most 255).</summary>
+    public const int MaxMergedZones = 4096;
+
     /// <summary>The server has placeReach (0.5.2 or later): the window shows and edits it.</summary>
     public bool ReachKnown => Reach > 0;
 
@@ -103,7 +111,11 @@ public sealed record AltarsState(
         foreach (var v in AreaByAltarLevel) w.Int32(v);
         // 0.5.2, after everything an older game reads: placeReach running and saved, and the reach the game runs with
         if (ReachKnown && Running.Length > SettingIndex.PlaceReach && Saved.Length > SettingIndex.PlaceReach)
+        {
             w.Int32(Running[SettingIndex.PlaceReach]).Int32(Saved[SettingIndex.PlaceReach]).Single(Reach);
+            // 0.5.3, after the reach (only behind it: a 0.5.2 game reads the reach, if any bytes follow, from there)
+            if (MergedZones >= 0) w.Int32(Math.Min(MergedZones, MaxMergedZones));
+        }
     }
 
     public static AltarsState Decode(ref NetReader r)
@@ -131,12 +143,19 @@ public sealed record AltarsState(
             reach = r.Single();
             if (!PreviewWire.Reach(reach) || reach <= 0) throw new NetFormatException("Invalid altar window state.");
         }
+        // a server before 0.5.3 does not say what it merged
+        var merged = -1;
+        if (!r.End)
+        {
+            merged = r.Int32();
+            if (merged is < 0 or > MaxMergedZones) throw new NetFormatException("Invalid altar window state.");
+        }
         if (altarsBy.Length != waterBy.Length || max is < 1 or > 255 || level < -1 || level > max ||
             area.Any(m => m is < 0 or > 100_000) ||
             !SettingIndex.Validate(running, out _) || !SettingIndex.Validate(saved, out _))
             throw new NetFormatException("Invalid altar window state.");
         return new(open, manage, hosted, active, note, level, max, altars, altarsAllowed, water, waterAllowed, running, saved,
-            altarsBy, waterBy, area, reach);
+            altarsBy, waterBy, area, reach, merged);
     }
 }
 

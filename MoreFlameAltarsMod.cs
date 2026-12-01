@@ -233,6 +233,16 @@ public sealed partial class MoreFlameAltarsMod : Mod
                 Log.Warn($"More Flame Altars: the guard for bases with more than 32 Flame Altars could not be installed ({guard}): " +
                          "this game can crash in a world where one base holds more");
         }
+        if (WantsMergeWatch(Mods.Side))
+        {
+            // switched off: the game's own functions run; the first rebuild registers the base system, so a merge this game
+            // learns of on joining a server rebuilds the bases its client world built already (0.5.3)
+            if (BaseMergeHook.InstallWatch(out var watch))
+                _watchLate = Client.InGame;
+            else
+                Log.Info($"More Flame Altars: this game cannot watch its base rebuilds ({watch}): on a server that merges more than " +
+                         "16 altar zones, rejoin if your game shows separate bases");
+        }
         if (Cfg().Value.BeyondSixteen)
         {
             if (AltarLimitHook.Install(HookRules(), out var why))
@@ -415,6 +425,14 @@ public sealed partial class MoreFlameAltarsMod : Mod
     /// <summary>Whether this side installs <see cref="BaseUiGuard"/>: every player's game, whatever its own settings (the
     /// server it joins decides how many altars a base holds, merged or not); a dedicated server has no base menus.</summary>
     internal static bool WantsBaseUiGuard(ModSide side) => side == ModSide.Client;
+
+    /// <summary>Whether this side installs <see cref="BaseMergeHook.InstallWatch"/> at its start: every player's game (it
+    /// may join a server that merges); a dedicated server merges by its own settings, as before.</summary>
+    internal static bool WantsMergeWatch(ModSide side) => side == ModSide.Client;
+
+    /// <summary>The watch came in while a world was running (a mod reloaded in play, or only with the merge on joining):
+    /// the bases built before it were not seen.</summary>
+    private static bool _watchLate;
 
     /// <summary>The altar zones merged into one base on this side now, 0 when no base system is merged (the offline
     /// checks set it).</summary>

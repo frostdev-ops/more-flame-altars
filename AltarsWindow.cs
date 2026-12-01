@@ -138,6 +138,13 @@ public sealed partial class MoreFlameAltarsMod
 
     private void ApplyState(AltarsState s)
     {
+        if (_joinLogPending && !s.Hosted)
+        {
+            _joinLogPending = false;
+            var cfg = Cfg().Value;
+            Log.Info(JoinLine(ServerDecides(s.Running, s.Reach, s.MergedZones),
+                YourGame(SettingIndex.Of(cfg), cfg.PlacementPreview, cfg.PreviewOutlines, ReachNow(), MergedZonesNow())));
+        }
         var open = TakeOpenAsk() | s.Open;  // the ask is used up either way
         var first = _state is null || open || _resetEdits;
         _uiSession = Client.ClientWorldSession;
@@ -244,6 +251,7 @@ public sealed partial class MoreFlameAltarsMod
         }
         if (!s.Active) ui.Text(Color.Orange, "The mod's numbers are not active in this start.");
         if (s.Note.Length > 0) ui.TextWrapped(s.Note);
+        if (!s.Hosted) DrawJoined(ui, s);
         // with the hook in, this game follows the server's altar numbers: only the other settings can differ then
         if (_booted is { } mine && !Client.IsHosting && Differs(mine, s.Running, AltarLimitHook.Installed))
             ui.TextWrapped("Your game started with other settings than the server's (yours: " + Describe(SettingIndex.From(mine)) +
@@ -380,6 +388,33 @@ public sealed partial class MoreFlameAltarsMod
         if (ui.Button("Refresh")) Send(AltarsAction.Refresh);
         ui.SameLine();
         if (ui.Button("Close")) _window!.Open = false;
+    }
+
+    /// <summary>A joined game (0.5.3): what the server decides, with its values, and what is this game's own, with this game's
+    /// merge state next to the server's.</summary>
+    private void DrawJoined(UiDraw ui, AltarsState s)
+    {
+        var cfg = Cfg().Value;
+        var mergedHere = MergedZonesNow();
+        ui.Separator("Server decides");
+        DrawRows(ui, "server", ServerDecides(s.Running, s.Reach, s.MergedZones));
+        ui.TextDisabled(ServerDecidesNote);
+        ui.Separator("Your game");
+        DrawRows(ui, "mine", YourGame(_booted ?? SettingIndex.Of(cfg), cfg.PlacementPreview, cfg.PreviewOutlines, ReachNow(), mergedHere));
+        ui.TextDisabled(YourGameNote);
+        var rejoin = RejoinNote(_serverMerges, BaseMergeHook.Enabled, BaseMergeHook.KnownSystems, _watchLate);
+        if ((MergeMismatch(s.MergedZones, mergedHere, rejoin) ?? rejoin) is { } differs)
+        {
+            ui.Text(Color.Orange, "Your game's bases differ from the server's.");
+            ui.TextWrapped(differs);
+        }
+    }
+
+    private static void DrawRows(UiDraw ui, string id, IReadOnlyList<(string Name, string Value)> rows)
+    {
+        if (!ui.BeginTable(id, "Setting", "Value")) return;
+        foreach (var (name, value) in rows) ui.Row(name, value);
+        ui.EndTable();
     }
 
     /// <summary>The reach the server's game runs with, in words (the server's live item data; -1: a server before 0.5.2).</summary>
