@@ -403,7 +403,7 @@ public sealed partial class MoreFlameAltarsMod
         DrawRows(ui, "mine", YourGame(_booted ?? SettingIndex.Of(cfg), cfg.PlacementPreview, cfg.PreviewOutlines, ReachNow(), mergedHere));
         ui.TextDisabled(YourGameNote);
         var rejoin = RejoinNote(_serverMerges, BaseMergeHook.Enabled, BaseMergeHook.KnownSystems, WatchLateNow);
-        if ((MergeMismatch(s.MergedZones, mergedHere, rejoin) ?? rejoin) is { } differs)
+        if ((MergeMismatch(s.MergedZones, mergedHere, rejoin, BaseMergeHook.Installed) ?? rejoin) is { } differs)
         {
             ui.Text(Color.Orange, "Your game's bases differ from the server's.");
             ui.TextWrapped(differs);

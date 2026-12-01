@@ -75,10 +75,14 @@ public sealed partial class MoreFlameAltarsMod
             : null;
 
     /// <summary>The server's merge and this game's differ: what the window says (null when they agree or the server does
-    /// not say).</summary>
-    internal static string? MergeMismatch(int serverMerged, int mergedHere, string? rejoin)
+    /// not say). <paramref name="canFollow"/>: this game's merge hooks are in (BaseMergeHook.Installed); without them it
+    /// never follows, and rejoining does not help.</summary>
+    internal static string? MergeMismatch(int serverMerged, int mergedHere, string? rejoin, bool canFollow)
     {
         if (serverMerged < 0 || (serverMerged > AltarCap) == (mergedHere > AltarCap)) return null;
+        if (serverMerged > AltarCap && !canFollow)
+            return $"The server's {serverMerged} altar zones are one base, but your game could not switch its merge on (kiln.log " +
+                   "says why), so it keeps the game's separate bases.";
         if (serverMerged > AltarCap)
             return rejoin ?? $"The server's {serverMerged} altar zones are one base, your game's are not merged yet: it follows " +
                              "at its next rebuild of its bases (a moment after joining, or when an altar is placed or removed).";

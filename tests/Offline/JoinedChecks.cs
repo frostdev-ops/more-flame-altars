@@ -80,11 +80,14 @@ internal static class JoinedChecks
         Check(MoreFlameAltarsMod.WatchLate(lateSession: 3, session: 3), "the watch came late in this world: its bases were built unseen");
         Check(!MoreFlameAltarsMod.WatchLate(3, 4) && !MoreFlameAltarsMod.WatchLate(0, 1) && !MoreFlameAltarsMod.WatchLate(0, 0),
             "a later world (the next server joined) is built with the watch in, and a watch in from the start is never late");
-        Check(MoreFlameAltarsMod.MergeMismatch(33, 0, rejoin) == rejoin, "server merged, this game not, too late: the rejoin note");
-        Check(MoreFlameAltarsMod.MergeMismatch(33, 0, null) is { } soon && soon.Contains("next rebuild"), "server merged, this game not yet: it follows");
-        Check(MoreFlameAltarsMod.MergeMismatch(0, 33, null) is { } stale && stale.Contains("no longer"), "this game still merged, the server not");
-        Check(MoreFlameAltarsMod.MergeMismatch(33, 33, null) is null && MoreFlameAltarsMod.MergeMismatch(-1, 0, null) is null &&
-              MoreFlameAltarsMod.MergeMismatch(0, 0, null) is null, "agreeing, or a server that does not say: nothing");
+        Check(MoreFlameAltarsMod.MergeMismatch(33, 0, rejoin, canFollow: true) == rejoin, "server merged, this game not, too late: the rejoin note");
+        Check(MoreFlameAltarsMod.MergeMismatch(33, 0, null, true) is { } soon && soon.Contains("next rebuild"), "server merged, this game not yet: it follows");
+        Check(MoreFlameAltarsMod.MergeMismatch(33, 0, null, canFollow: false) is { } cannot && cannot.Contains("could not") &&
+              !cannot.Contains("next rebuild") && MoreFlameAltarsMod.MergeMismatch(33, 0, rejoin, false) == cannot,
+            "server merged, this game's merge hooks could not go in: it never follows, and rejoining would not help");
+        Check(MoreFlameAltarsMod.MergeMismatch(0, 33, null, true) is { } stale && stale.Contains("no longer"), "this game still merged, the server not");
+        Check(MoreFlameAltarsMod.MergeMismatch(33, 33, null, true) is null && MoreFlameAltarsMod.MergeMismatch(-1, 0, null, false) is null &&
+              MoreFlameAltarsMod.MergeMismatch(0, 0, null, false) is null, "agreeing, or a server that does not say: nothing");
 
         // ---- the watch: every player's game, never a dedicated server
         Check(MoreFlameAltarsMod.WantsMergeWatch(ModSide.Client) && !MoreFlameAltarsMod.WantsMergeWatch(ModSide.Server),
