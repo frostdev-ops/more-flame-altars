@@ -143,7 +143,7 @@ public sealed partial class MoreFlameAltarsMod
             _joinLogPending = false;
             var cfg = Cfg().Value;
             Log.Info(JoinLine(ServerDecides(s.Running, s.Reach, s.MergedZones),
-                YourGame(SettingIndex.Of(cfg), cfg.PlacementPreview, cfg.PreviewOutlines, ReachNow(), MergedZonesNow())));
+                YourGame(_booted ?? SettingIndex.Of(cfg), cfg.PlacementPreview, cfg.PreviewOutlines, ReachNow(), MergedZonesNow())));
         }
         var open = TakeOpenAsk() | s.Open;  // the ask is used up either way
         var first = _state is null || open || _resetEdits;
