@@ -2,9 +2,9 @@
 // More than 16 altars as one base (mergeBases, with beyondSixteen; off unless both are on). The technique is XHL's, from
 // "XHL-Unlimited-Flame-Altars" 2.1.0 (MIT): read statically, nothing of it is run or shipped here, this is our own code.
 //
-// The game's base system (PlayerBasesSystem, the same code on server build 26430253 and client build 26430625) keeps the
-// world's base zones in a list with room for 16 and no allocator, so zone 17 and up are dropped, and it has room for 16
-// bases. Altars past 16 are then build-only. With mergeBases:
+// The game's base system (PlayerBasesSystem, the same code on server build 26430253 and client build 26430625, and again
+// on server 27054986 and client 27063612) keeps the world's base zones in a list with room for 16 and no allocator, so
+// zone 17 and up are dropped, and it has room for 16 bases. Altars past 16 are then build-only. With mergeBases:
 //   - the zone list gets storage of our own when the world has more than 16 base zones (the list's resize function);
 //   - the game's rebuild fills it, and adding a 17th base record is skipped (the game does not check, and record 16 would
 //     overwrite the zone list);
@@ -43,8 +43,12 @@ internal static unsafe class BaseMergeHook
     private const int BaseCount = 0x24, Records = 0x30, RecordSize = 0x130, RecordBox = 0xf0, RecordMask = 0x110, GameBases = 16;
     // The zone list: a vector at +0x1330 (ptr, count, capacity, grow callback, allocator, 16 inline 32-byte boxes at +0x30).
     private const int ZoneList = 0x1330, ZoneSize = 32, VecPtr = 0, VecCount = 8, VecCapacity = 0x10, VecGrow = 0x18, VecAllocator = 0x20;
-    // The world's base zones, which the rebuild copies: a (ptr, count) pair at +0x15fa278 of the world it is given.
-    private const long WorldZones = 0x15fa278;
+    // The world's base zones, which the rebuild copies: a (ptr, count) pair in the world it is given, at +0x15fa278 on
+    // server 26430253 and client 26430625, at +0x15fbe78 on server 27054986 and client 27063612 (0.5.3 read the old offset
+    // there: the merge's first sizing of the zone list read another field). Read from the game's own copy at the install
+    // (WorldZonesOf); 0 until then.
+    private static long _worldZones;
+    private const long MaxWorldOffset = 0x1000_0000;
     private const int ZoneVersion = 0x20;  // the world zone version the base system last rebuilt from (u32)
     private const ulong MaxZones = 4096;  // the world list holds at most 255; anything above is not a zone count
 
@@ -106,6 +110,27 @@ internal static unsafe class BaseMergeHook
     public static int MergedZones => (int)Interlocked.Read(ref _mergedZones);
     /// <summary>The base system of the last rebuild (for the lab check, which rebuilds it from a made-up world).</summary>
     internal static nuint LastSystem;
+    /// <summary>Where the world keeps its base zones (pointer, then count), as this game build's copy of them reads it; 0
+    /// until the watch is in (and for the lab check, which makes up a world).</summary>
+    internal static long WorldZones => Interlocked.Read(ref _worldZones);
+
+    /// <summary>The rebuild's call of the game's copy of the world's zones into the zone list (rebuild +0x105 on all four
+    /// builds read, the same bytes on both exes): mov qword [r13+0x1338], r12; lea rcx, [r13+0x1330];
+    /// mov byte [rsp+0x40], r12b; call copy; mov rbx, [r13+0x1338].</summary>
+    internal const string ZonesCall = "4D 89 A5 38 13 00 00 49 8D 8D 30 13 00 00 44 88 64 24 40 E8 {copy:rel32} 49 8B 9D 38 13 00 00";
+
+    /// <summary>The copy's first instructions: sub rsp, 0x38; mov rax, [rdx+zones]; mov [rsp+0x20], rax;
+    /// mov rax, [rdx+zones+8] (rdx the world).</summary>
+    internal const string ZonesCopy = "48 83 EC 38 48 8B 82 {zones:d32} 48 89 44 24 20 48 8B 82 {count:d32}";
+
+    /// <summary>The world's zones offset in the copy's bytes (<paramref name="code"/>), or 0 when they do not fit
+    /// <see cref="ZonesCopy"/> or the offset is not one: 8-byte aligned, below 256 MB, the count right after the pointer.</summary>
+    internal static long WorldZonesOf(ReadOnlySpan<byte> code)
+    {
+        if (!GameCode.TryMatch(ZonesCopy, code, out var h)) return 0;
+        var zones = h["zones"];
+        return zones > 0 && zones % 8 == 0 && zones < MaxWorldOffset && h["count"] == zones + 8 ? zones : 0;
+    }
 
     /// <summary>Switches the merge on or off. Off: the hooks stay in, the next rebuild gives the zone list its 16 slots back
     /// and the game's own bases return. A change asks every base system seen for a rebuild at its next update (the game
@@ -138,6 +163,12 @@ internal static unsafe class BaseMergeHook
             if (!Hooks.Available) { why = "Kiln's hooks are not available on this game build"; return false; }
             GameSymbols.Load();
             if (!Symbols.TryGet("more-flame-altars/BasesRebuild", out var rebuild)) { why = "the game's BasesRebuild function was not found on this game build"; return false; }
+            // the world's zones, as the rebuild's copy of them reads them: the call exactly once and inside the rebuild
+            var call = Symbols.Find(ZonesCall);
+            if (call < rebuild || call - rebuild > 0x400) { why = "the base rebuild's copy of the world's zones moved on this game build"; return false; }
+            var zones = WorldZonesOf(Memory.ReadBytes((nuint)Symbols.Hole(ZonesCall, call, "copy"), GameCode.Length(ZonesCopy)));
+            if (zones == 0) { why = "the world's base zones are not where the mod expects them on this game build"; return false; }
+            Interlocked.Exchange(ref _worldZones, zones);
             // the zone list's grow callback, set by the base system's constructor; it jumps to the list's resize function
             const string ctor = "48 8D 81 60 13 00 00 48 89 81 30 13 00 00 48 8D 05 {grow:rel32} 48 89 81 48 13 00 00 48 8B C1 " +
                                 "4C 89 91 38 13 00 00 48 C7 81 40 13 00 00 10 00 00 00";
@@ -357,7 +388,8 @@ internal static unsafe class BaseMergeHook
             _merged.TryRemove(pb, out _);
             return false;
         }
-        var zones = *(ulong*)(world + (nuint)WorldZones + 8);
+        var at = WorldZones;  // never 0 in the game: the watch goes in only with it
+        var zones = at > 0 ? *(ulong*)(world + (nuint)at + 8) : 0;
         if (zones > BaseZones.InlineCapacity && zones <= MaxZones && *(ulong*)(vec + VecCapacity) < zones)
         {
             if (Owns(vec, out var o)) Regrow(vec, o, zones);

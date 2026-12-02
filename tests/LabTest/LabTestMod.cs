@@ -185,7 +185,10 @@ public sealed class Tests
         Assert.True(pb != 0, $"the game rebuilt its bases since the hooks went in ({Static<long>(hook, "Rebuilds")} rebuilds)");
         var setEnabled = hook.GetMethod("SetEnabled", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
         const int n = 40;
-        const long worldZones = 0x15fa278;
+        // where this game build's world keeps its base zones, as the mod read it from the game's copy (0.5.4; +0x15fa278 on
+        // server 26430253, +0x15fbe78 on 27054986)
+        var worldZones = Static<long>(hook, "WorldZones");
+        Assert.True(worldZones > 0, "the mod read where the world keeps its base zones");
         var zones = (float*)System.Runtime.InteropServices.NativeMemory.AllocZeroed(n * 24);  // the world's zones: min xyz, max xyz
         var world = (byte*)System.Runtime.InteropServices.NativeMemory.AllocZeroed((nuint)(worldZones + 16));
         static float X(int i) => 100000 + i * 1000;

@@ -464,12 +464,73 @@ void RunPath(string name, Action body)
 }
 
 // Both crashes: a player's game keeps the Flame Altars of each base for its base window in a list with room for 32 and
-// no allocator (client 0x31a318 fills it, 0x31cf20 empties it). The 33rd altar in one base makes the game grow it
-// without may-fail, and the game stops ("No allocator set in BaseDynamicArray"): crash 2, the game's own 16 bases when
-// one of them holds 33 altars. 0.4.3's merge gave that list storage of its own instead, and the game's copies of a
-// base's window info (0xd65150, 0xd65f00, 0xd3e8e0) free their copy through the list's allocator, null, once it is
-// past 32: crash 1, a merged world's 33rd altar zone. 0.4.4's guard leaves the 33rd altar out of the window, on every
-// player's game.
+// no allocator (client 26430625: 0x31a318 fills it, 0x31cf20 empties it; 27063612: 0x31d788, 0x320c10). The 33rd altar
+// in one base makes the game grow it without may-fail, and the game stops ("No allocator set in BaseDynamicArray"):
+// crash 2, the game's own 16 bases when one of them holds 33 altars. 0.4.3's merge gave that list storage of its own
+// instead, and the game's copies of a base's window info (26430625: 0xd65150, 0xd65f00, 0xd3e8e0) free their copy
+// through the list's allocator, null, once it is past 32: crash 1, a merged world's 33rd altar zone. 0.4.4's guard
+// leaves the 33rd altar out of the window, on every player's game. 0.5.4: client 27063612 moved the UI state's array, and
+// the guard reads its offsets from the game's fill; the window guard runs at both builds' offsets.
+//
+// The fill's per-altar step as the game builds have it, from its base check to the push (Pattern's 85 bytes; read from
+// the exes: client 26430625 at 0x31a318, client 27063612 at 0x31d788).
+const string Fill26430625 =
+    "44 0F B6 7D CF 41 8B C7 4D 3B BD 18 B8 44 00 0F 83 51 02 00 00 4D 8B B5 10 B8 44 00 48 69 F0 C8 0B 00 00 49 8B 54 36 30 " +
+    "49 8D 3C 36 48 FF C2 4C 8D 47 38 48 89 55 7F 49 3B 10 76 21 48 8B 47 40 48 85 C0 0F 84 75 02 00 00 48 F7 DA 48 8D 4F 28 " +
+    "45 33 C0 FF D0";
+const string Fill27063612 =
+    "44 0F B6 7D CF 41 8B C7 4D 3B BD E8 ED 44 00 0F 83 51 02 00 00 4D 8B B5 E0 ED 44 00 48 69 F0 C8 0B 00 00 49 8B 54 36 30 " +
+    "49 8D 3C 36 48 FF C2 4C 8D 47 38 48 89 55 7F 49 3B 10 76 21 48 8B 47 40 48 85 C0 0F 84 75 02 00 00 48 F7 DA 48 8D 4F 28 " +
+    "45 33 C0 FF D0";
+// 0.4.4 to 0.5.3's pattern, with the offsets of 26430625 spelled out: it finds nothing on 27063612
+const string Pattern053 =
+    "44 0F B6 7D ?? 41 8B C7 4D 3B BD 18 B8 44 00 0F 83 ?? ?? ?? ?? 4D 8B B5 10 B8 44 00 48 69 F0 C8 0B 00 00 49 8B 54 36 30 " +
+    "49 8D 3C 36 48 FF C2 4C 8D 47 38 48 89 55 ?? 49 3B 10 76 ?? 48 8B 47 40 48 85 C0 0F 84 ?? ?? ?? ?? 48 F7 DA 48 8D 4F 28 " +
+    "45 33 C0 FF D0";
+static byte[] Hex(string s) => s.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => Convert.ToByte(t, 16)).ToArray();
+
+RunPath("the guard's offsets, read from the game's fill", () =>
+{
+    Check(GameCode.Length(BaseUiGuard.Pattern) == 85 && Hex(Fill26430625).Length == 85 && Hex(Fill27063612).Length == 85,
+        "the pattern covers the step's 85 bytes");
+    Check(Hex(Fill27063612).AsSpan(BaseUiGuard.Site, 3).SequenceEqual(new byte[] { 0x4D, 0x3B, 0xBD }),
+        "the hook's site is the base check (cmp r15, [r13+disp32]), 7 bytes with nothing rip-relative");
+    Check(GameCode.TryMatch(Pattern053, Hex(Fill26430625), out _) && !GameCode.TryMatch(Pattern053, Hex(Fill27063612), out _),
+        "0.5.3's pattern fits 26430625 and not 27063612 (the guard was not installed there)");
+    Check(BaseUiGuard.Read(Hex(Fill27063612), out var why) == new BaseUiGuard.Layout(0x44ede0, 0x44ede8, 0xbc8, 0x28) && why == "",
+        "client 27063612: the array at +0x44ede0, its count at +0x44ede8, infos of 0xbc8 bytes, the altar list at +0x28");
+    Check(BaseUiGuard.Read(Hex(Fill26430625), out why) == new BaseUiGuard.Layout(0x44b810, 0x44b818, 0xbc8, 0x28) && why == "",
+        "client 26430625: the array at +0x44b810, its count at +0x44b818, infos of 0xbc8 bytes, the altar list at +0x28");
+
+    // anything else is refused, with a reason: the guard is not installed
+    void Refused(string what, Action<byte[]> change)
+    {
+        var code = Hex(Fill27063612);
+        change(code);
+        Check(BaseUiGuard.Read(code, out var reason) is null && reason.Length > 0, $"refused: {what}");
+    }
+    static void D32(byte[] c, int at, uint v) => BitConverter.TryWriteBytes(c.AsSpan(at, 4), v);
+    Check(BaseUiGuard.Read(Hex(Fill27063612).AsSpan(0, 84), out why) is null && why.Length > 0, "refused: 84 of the 85 bytes");
+    Refused("a push with may-fail (mov r8b, 1 for xor r8d, r8d)", c => { c[80] = 0x41; c[81] = 0xB0; c[82] = 0x01; });
+    Refused("another register for the base (cmp r14 for cmp r15)", c => c[10] = 0xB5);
+    Refused("a count that is not right after the array's pointer", c => D32(c, 11, 0x44edf0));
+    Refused("an array at a misaligned offset", c => { D32(c, 24, 0x44ede4); D32(c, 11, 0x44edec); });
+    Refused("an array past the UI state's first 16 MB", c => { D32(c, 24, 0x1000000); D32(c, 11, 0x1000008); });
+    Refused("a negative array offset", c => { D32(c, 24, 0xFFFFFFF0); D32(c, 11, 0xFFFFFFF8); });
+    Refused("infos of a misaligned size", c => D32(c, 31, 0xbcc));
+    Refused("infos too small for the altar list", c => D32(c, 31, 0x48));
+    Refused("infos past 64 KB", c => D32(c, 31, 0x10008));
+    Refused("the altar list's count elsewhere than right after its pointer", c => c[39] = 0x38);
+    Refused("the altar list's capacity elsewhere", c => c[50] = 0x40);
+    Refused("the grow callback elsewhere", c => c[63] = 0x48);
+    Refused("a misaligned altar list", c => { c[79] = 0x2c; c[39] = 0x34; c[50] = 0x3c; c[63] = 0x44; });
+    Refused("an altar list whose displacements would be negative bytes", c => { c[79] = 0x68; c[39] = 0x70; c[50] = 0x78; c[63] = 0x80; });
+    var moved = Hex(Fill27063612);
+    D32(moved, 24, 0x450000); D32(moved, 11, 0x450008); D32(moved, 31, 0xc00);
+    Check(BaseUiGuard.Read(moved, out _) == new BaseUiGuard.Layout(0x450000, 0x450008, 0xc00, 0x28),
+        "a later build that moves the array again or grows the info: the guard follows the game's own numbers");
+});
+
 RunPath("the base window guard", () =>
 {
     var asm = modType.Assembly;
@@ -485,92 +546,196 @@ RunPath("the base window guard", () =>
     var setEnabled = merge.GetMethod("SetEnabled", BindingFlags.Static | BindingFlags.Public)!;
     var readWord = merge.GetField("ReadWord", statics);
     var oldRead = readWord?.GetValue(null);
-    // the game's UI state: its array of base window infos at +0x44b810 (ptr, count, capacity 32, grow, allocator, then
-    // the 32 objects of 0xbc8 bytes), each object's altar list at +0x28 (ptr, count, capacity, grow, allocator, 32 inline)
-    const int array = 0x44b810, obj = 0xbc8, slots = 32;
-    const int size = array + 0x28 + slots * obj;
-    var state = (nuint)Marshal.AllocHGlobal(size);
-    var storage = state + array + 0x28;
-    void Put(nuint at, ulong v) => Marshal.WriteInt64((nint)at, (long)v);
-    ulong Get(nuint at) => (ulong)Marshal.ReadInt64((nint)at);
-    nuint Altars(int b) => storage + (nuint)(b * obj) + 0x28;
-    readWord?.SetValue(null, new Func<nuint, ulong?>(a => a >= state && a + 8 <= state + size ? Get(a) : null));
-    void World(int bases, ulong allocator = 0)
+    Check(BaseUiGuard.Current is null, "no offsets before the guard is installed");
     {
-        Marshal.Copy(new byte[size - array], 0, (nint)(state + array), size - array);
-        Put(state + array, (ulong)storage);
-        Put(state + array + 8, (ulong)bases);
-        Put(state + array + 0x10, slots);
-        for (var b = 0; b < slots; b++)
+        // not installed (no game): the hook does nothing, whatever the registers say
+        object?[] args = [new Registers { R13 = 0x1000, R15 = 3 }];
+        fill.Invoke(null, args);
+        Check(((Registers)args[0]!).R15 == 3, "without the game's offsets the guard reads nothing and changes nothing");
+    }
+    var wants = modType.GetMethod("WantsBaseUiGuard", statics)!;
+    Check((bool)wants.Invoke(null, [ModSide.Client])! && !(bool)wants.Invoke(null, [ModSide.Server])!,
+        "every player's game installs the guard, whatever its own settings; a dedicated server has no base window");
+
+    foreach (var (build, bytes) in new[] { ("27063612", Fill27063612), ("26430625", Fill26430625) })
+    {
+        var layout = BaseUiGuard.Read(Hex(bytes), out _)!;
+        // the game's UI state: its array of base window infos at +layout.Array (ptr, count, capacity 32, grow, allocator,
+        // then the 32 objects of layout.Size bytes), each object's altar list at +layout.Altars (ptr, count, capacity, grow,
+        // allocator, 32 inline)
+        int array = layout.Array, obj = layout.Size, altars = layout.Altars;
+        const int slots = 32;
+        var size = array + 0x28 + slots * obj;
+        var state = (nuint)Marshal.AllocHGlobal(size);
+        var storage = state + (nuint)array + 0x28;
+        void Put(nuint at, ulong v) => Marshal.WriteInt64((nint)at, (long)v);
+        ulong Get(nuint at) => (ulong)Marshal.ReadInt64((nint)at);
+        nuint Altars(int b) => storage + (nuint)(b * obj) + (nuint)altars;
+        readWord?.SetValue(null, new Func<nuint, ulong?>(a => a >= state && a + 8 <= state + (nuint)size ? Get(a) : null));
+        void World(int bases, ulong allocator = 0)
+        {
+            Marshal.Copy(new byte[size - array], 0, (nint)(state + (nuint)array), size - array);
+            Put(state + (nuint)array, (ulong)storage);
+            Put(state + (nuint)layout.Count, (ulong)bases);
+            Put(state + (nuint)array + 0x10, slots);
+            for (var b = 0; b < slots; b++)
+            {
+                var list = Altars(b);
+                Put(list, (ulong)(list + 0x28));
+                Put(list + 0x10, 32);
+                Put(list + 0x18, 1);
+                Put(list + 0x20, allocator);
+            }
+        }
+        // one altar of the game's fill: the guard at its base check, the game's own check, then the game's push, which
+        // asks the list's resize function for room without may-fail when the list is full
+        bool Altar(int b)
+        {
+            object?[] args = [new Registers { R13 = state, R15 = (nuint)b }];
+            fill.Invoke(null, args);
+            var r15 = ((Registers)args[0]!).R15;
+            if ((ulong)r15 >= Get(state + (nuint)layout.Count)) return false;
+            Check(r15 == (nuint)b, $"{build}: the guard changes the base index of a skipped altar only");
+            var list = Altars(b);
+            var n = Get(list + 8);
+            if (n + 1 > Get(list + 0x10))
+            {
+                var mod = uiZones is not null && decide is not null && (bool)decide.Invoke(null, [list, n + 1, false, uiZones])!;
+                if (!mod && (Get(list + 0x20) & ~1UL) == 0)
+                    throw new Exception($"{build}: the game stops: no allocator for base {b}'s altar {n + 1} (\"No allocator set in BaseDynamicArray\", crash 2)");
+                if (!mod) Put(list + 0x10, n + 1);  // the game's own allocator grows it
+            }
+            Put(list + 8, n + 1);
+            return true;
+        }
+        // the game's copy of a base's window info: the copy takes the list's allocator and capacity, and past 32 it is
+        // freed through that allocator
+        void Copy(int b)
         {
             var list = Altars(b);
-            Put(list, (ulong)(list + 0x28));
-            Put(list + 0x10, 32);
-            Put(list + 0x18, 1);
-            Put(list + 0x20, allocator);
+            if (Get(list + 0x10) > 32 && (Get(list + 0x20) & ~1UL) == 0)
+                throw new Exception($"{build}: the game frees its copy of base {b}'s window info through a null allocator (crash 1)");
         }
-    }
-    // one altar of the game's fill: the guard at its base check, the game's own check, then the game's push, which asks
-    // the list's resize function for room without may-fail (client 0x31a368) when the list is full
-    bool Altar(int b)
-    {
-        object?[] args = [new Registers { R13 = state, R15 = (nuint)b }];
-        fill.Invoke(null, args);
-        var r15 = ((Registers)args[0]!).R15;
-        if ((ulong)r15 >= Get(state + array + 8)) return false;
-        Check(r15 == (nuint)b, "the guard changes the base index of a skipped altar only");
-        var list = Altars(b);
-        var n = Get(list + 8);
-        if (n + 1 > Get(list + 0x10))
+        try
         {
-            var mod = uiZones is not null && decide is not null && (bool)decide.Invoke(null, [list, n + 1, false, uiZones])!;
-            if (!mod && (Get(list + 0x20) & ~1UL) == 0)
-                throw new Exception($"the game stops: no allocator for base {b}'s altar {n + 1} (\"No allocator set in BaseDynamicArray\", crash 2)");
-            if (!mod) Put(list + 0x10, n + 1);  // the game's own allocator grows it
+            BaseUiGuard.Use(layout);
+            setEnabled.Invoke(null, [true]);  // a player's game that follows a merged server
+            var before = (long)skipped.GetValue(null)!;
+            World(1);
+            var listed = Enumerable.Range(0, 33).Count(_ => Altar(0));
+            Copy(0);
+            Check(listed == 32 && Get(Altars(0) + 8) == 32 && Get(Altars(0) + 0x10) == 32 && Get(Altars(0)) == (ulong)(Altars(0) + 0x28),
+                $"{build}: a merged world's 33 altar zones in base 0: the window lists 32 and the list keeps the game's own room and storage");
+            Check((long)skipped.GetValue(null)! == before + 1, $"{build}: the guard counts the altar it left out");
+            setEnabled.Invoke(null, [false]);
+            World(16);
+            Check(Enumerable.Range(0, 40).Count(_ => Altar(3)) == 32, $"{build}: the game's own 16 bases, 40 altars in base 3's zones: 32 listed, the game does not stop");
+            Copy(3);
+            Check(Enumerable.Range(0, 20).All(_ => Altar(5)) && Get(Altars(5) + 8) == 20, $"{build}: a base with room keeps every altar in its window");
+            World(2, allocator: 0x5001);
+            Check(Enumerable.Range(0, 40).All(_ => Altar(1)), $"{build}: a list with an allocator of the game's (another game build) is the game's own");
+            World(2);
+            object?[] args = [new Registers { R13 = state, R15 = 7 }];
+            fill.Invoke(null, args);
+            Check(((Registers)args[0]!).R15 == 7, $"{build}: a base past the window's count is left to the game's own check");
         }
-        Put(list + 8, n + 1);
-        return true;
+        finally
+        {
+            if (uiZones is not null && decide is not null)
+                for (var b = 0; b < slots; b++) decide.Invoke(null, [Altars(b), 0UL, false, uiZones]);  // the game's resize to 0
+            BaseUiGuard.Use(null);
+            setEnabled.Invoke(null, [false]);
+            readWord?.SetValue(null, oldRead);
+            Marshal.FreeHGlobal((nint)state);
+        }
     }
-    // the game's copy of a base's window info (0xd65150): the copy takes the list's allocator and capacity, and past 32 it
-    // is freed through that allocator (0x89c600 reads the allocator's first word)
-    void Copy(int b)
+});
+
+// mergeBases sizes the base system's zone list from the world's zones before the game's rebuild copies them. Where the
+// world keeps them moved in 27054986/27063612 (+0x15fa278 to +0x15fbe78; 0.5.3 read the old offset there): 0.5.4 reads it
+// from the game's copy, which the rebuild calls (bytes read from the exes: the call at rebuild +0x105, the copy's start).
+RunPath("the world's zones, read from the game's copy", () =>
+{
+    var hook = modType.Assembly.GetType("MoreFlameAltars.BaseMergeHook")!;
+    var copies = new (string Build, string Copy, long Zones)[]
     {
-        var list = Altars(b);
-        if (Get(list + 0x10) > 32 && (Get(list + 0x20) & ~1UL) == 0)
-            throw new Exception($"the game frees its copy of base {b}'s window info through a null allocator (crash 1)");
+        ("client 26430625", "48 83 EC 38 48 8B 82 78 A2 5F 01 48 89 44 24 20 48 8B 82 80 A2 5F 01", 0x15fa278),
+        ("server 26430253", "48 83 EC 38 48 8B 82 78 A2 5F 01 48 89 44 24 20 48 8B 82 80 A2 5F 01", 0x15fa278),
+        ("client 27063612", "48 83 EC 38 48 8B 82 78 BE 5F 01 48 89 44 24 20 48 8B 82 80 BE 5F 01", 0x15fbe78),
+        ("server 27054986", "48 83 EC 38 48 8B 82 78 BE 5F 01 48 89 44 24 20 48 8B 82 80 BE 5F 01", 0x15fbe78),
+    };
+    foreach (var (build, copy, zones) in copies)
+        Check(BaseMergeHook.WorldZonesOf(Hex(copy)) == zones, $"{build}: the world's zones at +0x{zones:x}");
+    // the rebuild's call of the copy (rebuild +0x105), and where its rel32 lands (the copy above)
+    var calls = new (string Build, string Call, long At, long Copy)[]
+    {
+        ("client 26430625", "4D 89 A5 38 13 00 00 49 8D 8D 30 13 00 00 44 88 64 24 40 E8 E3 E0 54 00 49 8B 9D 38 13 00 00", 0x46dea5, 0x9bbfa0),
+        ("client 27063612", "4D 89 A5 38 13 00 00 49 8D 8D 30 13 00 00 44 88 64 24 40 E8 C3 EB 54 00 49 8B 9D 38 13 00 00", 0x473a75, 0x9c2650),
+        ("server 26430253", "4D 89 A5 38 13 00 00 49 8D 8D 30 13 00 00 44 88 64 24 40 E8 03 18 45 00 49 8B 9D 38 13 00 00", 0x206615, 0x657e30),
+        ("server 27054986", "4D 89 A5 38 13 00 00 49 8D 8D 30 13 00 00 44 88 64 24 40 E8 A3 18 45 00 49 8B 9D 38 13 00 00", 0x20a185, 0x65ba40),
+    };
+    foreach (var (build, call, at, target) in calls)
+        Check(GameCode.TryMatch(BaseMergeHook.ZonesCall, Hex(call), out var h) && at + 0x18 + h["copy"] == target,
+            $"{build}: the rebuild's call fits and lands on the copy");
+    Check(GameCode.Length(BaseMergeHook.ZonesCopy) == 23, "the copy's pattern covers its first three instructions");
+    void Refused(string what, Action<byte[]> change)
+    {
+        var code = Hex(copies[2].Copy);
+        change(code);
+        Check(BaseMergeHook.WorldZonesOf(code) == 0, $"the world's zones refused: {what}");
     }
+    static void D32(byte[] c, int at, uint v) => BitConverter.TryWriteBytes(c.AsSpan(at, 4), v);
+    Check(BaseMergeHook.WorldZonesOf(Hex(copies[2].Copy).AsSpan(0, 22)) == 0, "the world's zones refused: 22 of the 23 bytes");
+    Refused("a count that is not right after the pointer", c => D32(c, 19, 0x15fbe88));
+    Refused("a misaligned offset", c => { D32(c, 7, 0x15fbe7c); D32(c, 19, 0x15fbe84); });
+    Refused("an offset past 256 MB", c => { D32(c, 7, 0x10000000); D32(c, 19, 0x10000008); });
+    Refused("a negative offset", c => { D32(c, 7, 0xFFFFFF00); D32(c, 19, 0xFFFFFF08); });
+    Refused("another register for the world (rcx for rdx)", c => c[6] = 0x81);
+    Refused("another frame (sub rsp, 0x28)", c => c[3] = 0x28);
+
+    // the merge's sizing of the zone list reads the count at the offset read from the game, and nothing without one
+    var worldZones = hook.GetField("_worldZones", statics)!;
+    var before = hook.GetMethod("BeforeRebuild", statics)!;
+    var decide = hook.GetMethod("Decide", statics)!;
+    var zonesKind = hook.GetField("BaseZones", statics)!.GetValue(null)!;
+    var setEnabled = hook.GetMethod("SetEnabled", BindingFlags.Static | BindingFlags.Public)!;
+    var zoneLists = (ConcurrentDictionary<nuint, byte>)hook.GetField("_zoneLists", statics)!.GetValue(null)!;
+    const int size = 0x2070, zoneList = 0x1330;
+    const long at27063612 = 0x15fbe78;
+    var pb = (nuint)Marshal.AllocHGlobal(size);
+    var world = (nuint)Marshal.AllocHGlobal((nint)(at27063612 + 16));
     try
     {
-        setEnabled.Invoke(null, [true]);  // a player's game that follows a merged server
-        var before = (long)skipped.GetValue(null)!;
-        World(1);
-        var listed = Enumerable.Range(0, 33).Count(_ => Altar(0));
-        Copy(0);
-        Check(listed == 32 && Get(Altars(0) + 8) == 32 && Get(Altars(0) + 0x10) == 32 && Get(Altars(0)) == (ulong)(Altars(0) + 0x28),
-            "a merged world's 33 altar zones in base 0: the window lists 32 and the list keeps the game's own room and storage");
-        Check((long)skipped.GetValue(null)! == before + 1, "the guard counts the altar it left out");
-        setEnabled.Invoke(null, [false]);
-        World(16);
-        Check(Enumerable.Range(0, 40).Count(_ => Altar(3)) == 32, "the game's own 16 bases, 40 altars in base 3's zones: 32 listed, the game does not stop");
-        Copy(3);
-        Check(Enumerable.Range(0, 20).All(_ => Altar(5)) && Get(Altars(5) + 8) == 20, "a base with room keeps every altar in its window");
-        World(2, allocator: 0x5001);
-        Check(Enumerable.Range(0, 40).All(_ => Altar(1)), "a list with an allocator of the game's (another game build) is the game's own");
-        World(2);
-        object?[] args = [new Registers { R13 = state, R15 = 7 }];
-        fill.Invoke(null, args);
-        Check(((Registers)args[0]!).R15 == 7, "a base past the window's count is left to the game's own check");
-        var wants = modType.GetMethod("WantsBaseUiGuard", statics)!;
-        Check((bool)wants.Invoke(null, [ModSide.Client])! && !(bool)wants.Invoke(null, [ModSide.Server])!,
-            "every player's game installs the guard, whatever its own settings; a dedicated server has no base window");
+        Marshal.Copy(new byte[size], 0, (nint)pb, size);
+        var vec = pb + zoneList;
+        void Inline()
+        {
+            Marshal.WriteInt64((nint)vec, (long)(vec + 0x30));   // the game's own 16 inline boxes
+            Marshal.WriteInt64((nint)(vec + 8), 16);
+            Marshal.WriteInt64((nint)(vec + 0x10), 16);
+        }
+        Inline();
+        Marshal.WriteInt64((nint)(world + 0x15fa278 + 8), 3);    // 0.5.3's offset: another field of the world
+        Marshal.WriteInt64((nint)(world + (nuint)at27063612), 0);
+        Marshal.WriteInt64((nint)(world + (nuint)at27063612 + 8), 40);
+        setEnabled.Invoke(null, [true]);
+        Check(BaseMergeHook.WorldZones == 0, "no offset before the watch is in");
+        Check((bool)before.Invoke(null, [pb, (nuint)0x10])! && Marshal.ReadInt64((nint)(vec + 0x10)) == 16,
+            "without the offset the merge's rebuild does not read the world (a made-up one that would fault) and leaves the sizing to the resize");
+        worldZones.SetValue(null, at27063612);
+        Check((bool)before.Invoke(null, [pb, world])! && (ulong)Marshal.ReadInt64((nint)(vec + 0x10)) >= 40 &&
+              Marshal.ReadInt64((nint)vec) != (long)(vec + 0x30) && Marshal.ReadInt64((nint)(vec + 8)) == 16,
+            "27063612: the world's 40 zones at +0x15fbe78 give the zone list room for them before the game copies them (its 16 kept)");
+        Check((bool)decide.Invoke(null, [vec, 0UL, zonesKind])! && Marshal.ReadInt64((nint)(vec + 0x10)) == 0,
+            "the base system's destructor gives the list back to the game");
     }
     finally
     {
-        if (uiZones is not null && decide is not null)
-            for (var b = 0; b < slots; b++) decide.Invoke(null, [Altars(b), 0UL, false, uiZones]);  // the game's resize to 0
         setEnabled.Invoke(null, [false]);
-        readWord?.SetValue(null, oldRead);
-        Marshal.FreeHGlobal((nint)state);
+        worldZones.SetValue(null, 0L);
+        zoneLists.TryRemove(pb + zoneList, out _);
+        Marshal.FreeHGlobal((nint)pb);
+        Marshal.FreeHGlobal((nint)world);
     }
 });
 

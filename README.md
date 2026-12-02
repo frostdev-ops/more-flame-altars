@@ -7,7 +7,7 @@ build areas around every altar. A Flame Altar can be placed up to 32 m from your
 a placement preview: while you place an altar, see its build area, its neighbours' areas and whether it would merge
 with their base, then pin it and look from above.
 
-> **Which version?** This README describes 0.5.2, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
+> **Which version?** This README describes 0.5.4, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
 > 0.2.0-dev.31.34, use **0.4.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no
 > placement preview). On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
@@ -349,6 +349,19 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
+0.5.4, offline (`tests/Offline`, 4635 checks) and read in the game (client 27063612 and dedicated server 27054986,
+static; the guard's step also on client 26430625): the base menus' fill, its set-up, the three copies of a base's menu
+info, the altar list's grow callback and the resize behind it are the same code as on 26430625 but for the UI state's
+offset (+0x44b810 there, +0x44ede0 now; one copy also reads an unrelated object at another offset); the altar list is
+still at +0x28 of a 0xbc8-byte info (count +0x30, room for 32 at +0x38, grow callback +0x40, no allocator at +0x48),
+and a full list is still grown without may-fail, which still stops the game ("No allocator set in BaseDynamicArray").
+The guard's pattern fits once on each client and nowhere on the servers, and the offsets it reads from those bytes are
+checked against both clients' real bytes, with every changed value refused. Every function `mergeBases` and altars
+above 16 hook is the same code on the new builds as on the old ones, but the world's base zones moved (+0x15fa278 to
++0x15fbe78, client and server): the rebuild's call of the game's copy fits once on all four builds, and the offset read
+from the copy is checked with each build's bytes. Not checked, a real game only: that the guard goes in on client
+27063612 (`kiln.log` says so at the start) and that a base with more than 32 altars no longer stops that game.
+
 0.5.3, offline only (`tests/Offline`, 4462 checks; no lab, no real game): a rebuild with the merge off registers the
 base system and writes nothing into it, the zone list's resize stays the game's own then, switching the merge on asks
 a registered system for a rebuild and a destroyed one (its resize to 0) is never written again; the watch is the
@@ -550,6 +563,14 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.4**: the game update of December 1 (client build 27063612) moved the list the base menus keep their Flame
+  Altars in, and 0.5.3 no longer found the place it guards: `kiln.log` said "the guard for bases with more than 32 Flame
+  Altars could not be installed", and a base with more than 32 altars could stop your game again (a merged world past
+  32 altar zones, or more than 32 altars in one base's zones). 0.5.4 finds it on the new game build and the old one: it
+  reads the list's place from the game's own code instead of a fixed number, checks every value it reads, and stays out
+  when anything does not fit. With `mergeBases`, the merge's first sizing of a base's zone list now reads the world's
+  zones where the new build keeps them (the game's own copy still asked for the room, so nothing was seen). Update every
+  player; servers get the zone fix.
 - **0.5.3**: joined games. A player who joined a server (or a friend's world) that merges more than 16 altar zones
   into one base saw the game's separate bases until an altar was placed or removed; every player's game now watches
   its base rebuilds from its start and merges as soon as the server says so (see [Joined games](#joined-games)), or
