@@ -247,7 +247,9 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
 ### More than 16 altar zones: what to do
 
 - **Update the server and every player to Kiln 0.2.0-dev.32.14 or later.** If a client's guard is unavailable,
-  More Flame Altars logs the reason from `limits.altar_ui_guard` in `kiln.log`.
+  More Flame Altars logs the reason from `limits.altar_ui_guard` in that player's `kiln.log`. A client with the guard
+  off can still crash when a base holds more than 32 altars. With the guard active, Kiln logs the first time it leaves
+  an altar out of a full menu list.
 - **Switching off while merged is refused.** While more than 16 altar zones are one merged base, `beyondSixteen` and
   `mergeBases` cannot be switched off while the world runs: `/altars`, `/altars set` and the console refuse it with
   the reason, and a change in Kiln's settings menu or in the file is set back (when the file cannot be written, both
