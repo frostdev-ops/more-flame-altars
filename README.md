@@ -345,8 +345,11 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.5 passed 4,350 offline regression checks. Kiln's client guard still needs a real game check in a merged world
-past 32 altar zones and in a world where one of the game's own bases holds more than 32 altars.
+0.5.5 passed 4,381 offline regression checks. These include the generated manifest's version and Kiln dependency,
+the player-facing changelog, and the client warning with a missing, off, pending or available `limits.altar_ui_guard`
+capability: one warning when unavailable, none on a dedicated server, and no repeats on settings ticks. Kiln's client
+guard still needs a real game check in a merged world past 32 altar zones and in a world where one of the game's own
+bases holds more than 32 altars.
 
 0.5.4, offline (`tests/Offline`, 4635 checks) and read in the game (client 27063612 and dedicated server 27054986,
 static; the guard's step also on client 26430625): the base menus' fill, its set-up, the three copies of a base's menu
@@ -560,7 +563,9 @@ too (then capped at 32), and the `/altars` window.
 ## Changes
 
 - **0.5.5** uses Kiln's client guard for base menus with more than 32 Flame Altars per base. Requires
-  Kiln 0.2.0-dev.32.14 or later.
+  Kiln 0.2.0-dev.32.14 or later. HadToRegister saw the "guard for bases with more than 32 Flame Altars could not be
+  installed" warning on 0.5.2; 0.5.4 already fixed it, and 0.5.5 makes it permanent by using Kiln's built-in guard,
+  which follows game updates. See [CHANGELOG](CHANGELOG.md).
 - **0.5.4**: the game update of December 1 (client build 27063612) moved the list the base menus keep their Flame
   Altars in, and 0.5.3 no longer found the place it guards: `kiln.log` said "the guard for bases with more than 32 Flame
   Altars could not be installed", and a base with more than 32 altars could stop your game again (a merged world past

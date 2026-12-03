@@ -878,6 +878,9 @@ RunPath("the window without the chat", () =>
     Check(PreviewKeys(), "the window closed, they work again");
 });
 
+RunPath("Kiln base-menu guard warning", () => checks += GuardChecks.Run());
+RunPath("0.5.5 release metadata and player note", () => checks += ReleaseChecks.Run());
+
 if (failures.Count > 0)
 {
     foreach (var f in failures) Console.WriteLine("FAILED " + f);
