@@ -212,7 +212,7 @@ public sealed partial class MoreFlameAltarsMod
     /// switches stay on), or the game's own 16 bases with altars past them. Empty below that.</summary>
     internal static string BasesNote(int mergedZones, int altars, bool mergeOn)
     {
-        const string everyone = " Every player needs More Flame Altars 0.4.4 or later: older ones crash when a base holds more than 32 altars.";
+        const string everyone = " Every player needs Kiln 0.2.0-dev.32.14 or later for the base menu guard when one base holds more than 32 altars.";
         if (mergedZones > AltarCap)
             return $"The bases are merged: {mergedZones} altar zones are one base, so beyondSixteen and mergeBases stay on while the world " +
                    "runs. To go back to separate bases, remove altars until 16 zones or fewer are left, or set the two off in " +

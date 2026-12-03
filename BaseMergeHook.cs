@@ -17,8 +17,8 @@
 //     every zone the game's own answer would look at;
 //   - nothing of a player's base menus: from 0.3.0 to 0.4.3 their lists (room for 32 altars and 64 zone indices per
 //     base, no allocator) got storage of the mod's own too, and the game frees its copies of them through their
-//     allocator, null, past 32 (a merged world's 33rd altar zone crashed the game; 0.4.4). Their room for 32 altars
-//     per base is BaseUiGuard's now, on every player's game; the index lists never need more than their 64.
+//     allocator, null, past 32 (a merged world's 33rd altar zone crashed the game; 0.4.4). Kiln's client guard
+//     keeps each menu list at 32 altars; the index lists never need more than their 64.
 // What it costs: with more than 16 zones there is one base, so the base list shows one base, every base chest is shared by
 // all altars, and the bases' comfort, beds and the rest are one base's. Nothing is checked in a real game yet.
 //

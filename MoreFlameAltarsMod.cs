@@ -224,15 +224,10 @@ public sealed partial class MoreFlameAltarsMod : Mod
         _observedSettings = Saved(Cfg());
         Context.Tick.Pre += CheckSettings;
         if (Ui.Available) OpenWindow();
-        if (WantsBaseUiGuard(Mods.Side))
-        {
-            if (BaseUiGuard.Install(out var guard))
-                Log.Info("More Flame Altars: the game's base menus list at most 32 Flame Altars per base, their own room, so a base " +
-                         "with more no longer stops this game");
-            else
-                Log.Warn($"More Flame Altars: the guard for bases with more than 32 Flame Altars could not be installed ({guard}): " +
-                         "this game can crash in a world where one base holds more");
-        }
+        const string altarUiGuard = "limits.altar_ui_guard";
+        if (Mods.Side == ModSide.Client && !Capabilities.Is(altarUiGuard))
+            Log.Warn($"More Flame Altars: Kiln's base menu guard is unavailable ({Capabilities.Why(altarUiGuard)}). " +
+                     "This game can crash in a world where one base holds more than 32 Flame Altars.");
         if (WantsMergeWatch(Mods.Side))
         {
             // switched off: the game's own functions run; the first rebuild registers the base system, so a merge this game
@@ -275,7 +270,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
     }
 
     /// <summary>The placement preview's channel, and in a player's game its keys, its client tick and its drawing. A failure
-    /// here leaves the rest of the mod (the altar numbers, the window, the guards) as in 0.4.4.</summary>
+    /// here leaves the altar numbers, management window and base merging active.</summary>
     private void StartPreviewParts()
     {
         try
@@ -313,12 +308,6 @@ public sealed partial class MoreFlameAltarsMod : Mod
     // second (a server, or a game that hosts; a joined game follows its server).
     private void CheckSettings(in TickInfo tick)
     {
-        if (!_guardWarned && BaseUiGuard.Skipped > 0)
-        {
-            _guardWarned = true;
-            Log.Warn("More Flame Altars: a base of this world holds more Flame Altars than the game's base menus have room for (32): " +
-                     "they list 32 of them");
-        }
         var now = Environment.TickCount64;
         if (_saving || now < _nextSettingsCheck || !IsServerSide) return;
         _nextSettingsCheck = now + 1000;
@@ -332,8 +321,6 @@ public sealed partial class MoreFlameAltarsMod : Mod
     /// <summary>A dedicated server, or a game that hosts its world: the side whose settings decide the limits.</summary>
     private static bool IsServerSide => ServerSide();
     private static Func<bool> ServerSide = () => Client.IsDedicatedServer || Client.IsHosting;  // the offline checks set it
-
-    private bool _guardWarned;
 
     private string ApplyNow()
     {
@@ -421,10 +408,6 @@ public sealed partial class MoreFlameAltarsMod : Mod
         StopPreview();
         BaseMergeHook.Release();
     }
-
-    /// <summary>Whether this side installs <see cref="BaseUiGuard"/>: every player's game, whatever its own settings (the
-    /// server it joins decides how many altars a base holds, merged or not); a dedicated server has no base menus.</summary>
-    internal static bool WantsBaseUiGuard(ModSide side) => side == ModSide.Client;
 
     /// <summary>Whether this side installs <see cref="BaseMergeHook.InstallWatch"/> at its start: every player's game (it
     /// may join a server that merges); a dedicated server merges by its own settings, as before.</summary>

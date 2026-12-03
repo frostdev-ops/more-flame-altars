@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: MIT
-// Values read out of the game's own instructions (0.5.4): client build 27063612 moved the base menus' list in the UI
-// state (BaseUiGuard) and the world's base zones (BaseMergeHook), and 0.5.3's constants for them no longer held. The mod
-// now takes those offsets from the instructions that use them: Kiln's Symbols.Find finds the code exactly once, the mod
-// reads its bytes and checks them here against the same pattern, then checks every value it takes before using it.
+// The mod reads the world's base zone offset from the game's own copy (BaseMergeHook). Kiln's Symbols.Find finds the
+// code exactly once, then the mod checks the bytes against the pattern and validates the offset before using it.
 // Pure functions, checked offline with the bytes of the game builds read (tests/Offline).
 namespace MoreFlameAltars;
 

@@ -7,9 +7,10 @@ build areas around every altar. A Flame Altar can be placed up to 32 m from your
 a placement preview: while you place an altar, see its build area, its neighbours' areas and whether it would merge
 with their base, then pin it and look from above.
 
-> **Which version?** This README describes 0.5.4, which needs Kiln 0.2.0-dev.31.35 or later. On Kiln 0.2.0-dev.29.18 to
-> 0.2.0-dev.31.34, use **0.4.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases) (no
-> placement preview). On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
+> **Which version?** This README describes 0.5.5, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
+> to 0.2.0-dev.32.13, use **0.5.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
+> On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
+> On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
 > [0.1.0, for Kiln 0.2.0-dev.27](#010-for-kiln-020-dev27)).
 
@@ -29,11 +30,9 @@ as the game's; every side is capped at **239 m**, so levels 4-5 stop growing at 
 
 ## Needs
 
-Kiln 0.2.0-dev.31.35 or later (mod API 0.2.32), on the server and on every player's game: the game reads these numbers
-on both sides, so a player without the mod would see and be held to the game's own numbers. Kiln's modpack hands the
-mod to players who join a Kiln server, and a player's game loads it with no extra setting, on a world you host and when
-you join a server that runs it. (A `"preview"` line in `kiln/kiln.json` from Kiln 0.2.0-dev.28 is no longer needed;
-leaving it does no harm.)
+Use Kiln 0.2.0-dev.32.14 or later on the server and on every player's game. Both sides read the altar limits, and
+Kiln supplies the base menu guard on each player's game. Kiln's modpack hands the mod to players who join a Kiln
+server. A player's game loads it with no extra setting in a world you host and when you join a server that runs it.
 
 ## Install
 
@@ -237,23 +236,18 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
   altars are placed or taken away. A merged world (more than 16 zones, one base) kept its chests. One of the mod's
   hooks on the game's base checks changed values the game keeps in registers around that check; 0.4.3 hooks it so
   that it leaves them alone.
-  **Fixed in 0.4.4:** a player's game crashed once one base held more than 32 Flame Altars. A player's game keeps the
-  altars of each base for its base menus in a list with room for 32, and the game stops when a 33rd is added. In a
-  merged world every altar is in that one base, so the game crashed at the 33rd altar zone (from 0.3.0 the mod gave
-  that list room of its own, and the game's copies of the list then crashed it). With the game's own 16 bases
-  (`beyondSixteen` or `mergeBases` off) it crashed on joining a world where more than 32 altars stand in the zones of
-  one base, as when altars were placed inside each other's zones. 0.4.4 leaves the 33rd altar and up out of that
-  base's menu list, on every player's game whatever its own settings; the menus then list 32 of the base's altars and
-  nothing else changes (comfort, base chests and beds come from the game's base system, not from that list). Every
-  player needs 0.4.4. Thanks to Katzen_Opa for the report.
+  The base menus have room for 32 Flame Altars per base. An overflow can crash the client in a merged world or
+  when more than 32 altars stand in one base's zones. Kiln's client guard caps that menu list at 32. Comfort, base
+  chests and beds still use the game's base system. Thanks to Katzen_Opa for the original report that led to the
+  guard in More Flame Altars 0.4.4.
 - **`mergeBases` off:** the game's 16 bases stay. Altars 17 and up let you build, but they are not bases: no comfort, no
   crafting from base chests, no survivor beds, no animals, no journal entry; which altars those are follows the order
   the game lists them in, which can change after a reload.
 
 ### More than 16 altar zones: what to do
 
-- **Update the server and every player to 0.4.4.** A player still on 0.4.3 or older crashes as soon as one base holds
-  more than 32 Flame Altars: in a merged world, more than 32 altar zones.
+- **Update the server and every player to Kiln 0.2.0-dev.32.14 or later.** If a client's guard is unavailable,
+  More Flame Altars logs the reason from `limits.altar_ui_guard` in `kiln.log`.
 - **Switching off while merged is refused.** While more than 16 altar zones are one merged base, `beyondSixteen` and
   `mergeBases` cannot be switched off while the world runs: `/altars`, `/altars set` and the console refuse it with
   the reason, and a change in Kiln's settings menu or in the file is set back (when the file cannot be written, both
@@ -348,6 +342,9 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.5 passed 4,350 offline regression checks. Kiln's client guard still needs a real game check in a merged world
+past 32 altar zones and in a world where one of the game's own bases holds more than 32 altars.
 
 0.5.4, offline (`tests/Offline`, 4635 checks) and read in the game (client 27063612 and dedicated server 27054986,
 static; the guard's step also on client 26430625): the base menus' fill, its set-up, the three copies of a base's menu
@@ -543,9 +540,6 @@ too (then capped at 32), and the `/altars` window.
 
 **Not checked yet:**
 
-- the 0.4.4 guard in a player's game (offline and static only): a merged world past 32 altar zones, and a world of
-  the game's 16 bases where one base holds more than 32 altars;
-
 - the 0.4.3 fix in a player's game: the sorter ("no receiving chests in range") and stations taking from Magic chests
   outside base 0, on a world hosted from the game and when joined to a dedicated server. The client exe runs the same
   code (read statically; nothing of it was run), and a player's game files the chests for its own view too, so a player
@@ -563,6 +557,8 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.5** uses Kiln's client guard for base menus with more than 32 Flame Altars per base. Requires
+  Kiln 0.2.0-dev.32.14 or later.
 - **0.5.4**: the game update of December 1 (client build 27063612) moved the list the base menus keep their Flame
   Altars in, and 0.5.3 no longer found the place it guards: `kiln.log` said "the guard for bases with more than 32 Flame
   Altars could not be installed", and a base with more than 32 altars could stop your game again (a merged world past
@@ -665,7 +661,7 @@ ln -s <Kiln 0.2.0-dev.31.35 release>/sdk kiln-sdk     # the SDK (its .nupkg file
 dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/
 # managed regression checks; no game server needed
 /mnt/Dongus/kiln-wave/tools/slot dotnet run --project tests/Offline -c Release
-# lab check (a lab made with Kiln's tools/lab/lab.sh, Kiln 0.2.0-dev.29.18 in it)
+# lab check (a lab made with Kiln's tools/lab/lab.sh, Kiln 0.2.0-dev.32.14 or later in it)
 lab=/path/to/lab
 dotnet build -c Release -t:KilnDeploy -p:KilnServer="$lab"
 (cd tests/LabTest && dotnet build -c Release -t:KilnDeploy -p:KilnServer="$lab")
