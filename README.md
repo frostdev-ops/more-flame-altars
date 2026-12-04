@@ -173,6 +173,8 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   Use matching versions: Kiln normally checks the mod files when joining. If a server allows different versions,
   0.5.0–0.5.5 can supply the areas; an older server supplies none, so there is no inspection hint. The idea is
   HadToRegister's: he carried a spare altar only to see an area.
+  Known limitation in joined games: looking at another object right beside an altar can also show that altar's hint;
+  the current picker matches the hit position, not a verified altar entity.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
   so the game's placement checks apply as for your own click (an altar inside or next to another altar's area is
   allowed: the game has no rule against it). `Esc`, a right click, `B` or `F5` cancel. A toast says whether the altar

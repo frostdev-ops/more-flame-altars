@@ -580,7 +580,8 @@ internal static class PreviewGeometry
     }
 
     /// <summary>Only a fresh entity hit within the game's trace reach, never ground beside an altar. The game's trace
-    /// supplies occlusion; server ids are used only on a host.</summary>
+    /// supplies the nearest surface, but joined games still match by position, so another nearby prop can qualify.
+    /// Server ids are used only on a host.</summary>
     internal static PreviewZone? InspectTarget(IReadOnlyList<PreviewZone> zones, CrosshairHit hit, bool hosting) =>
         hit.IsFresh && hit.IsHit && hit.HasEntity && hit.Distance is >= 0 and <= 31 && hit.Position is { } at
             ? AltarUnder(zones, at, hosting ? hit.Entity.Value : 0) : null;
