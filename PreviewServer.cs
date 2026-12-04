@@ -84,17 +84,23 @@ public sealed partial class MoreFlameAltarsMod
     private void TellHostHolding(EntityId player)
     {
         if (!IsLocalHost(player)) return;
-        bool holding, dead;
+        bool holding, dead, idle;
+        var session = Client.ServerWorldSession;
         try
         {
             holding = Players.Find(player)?.HeldItem.Id == PreviewGeometry.FlameAltarItem;
-            dead = PlayerStates.Is(player, PlayerStateId.Dead);
+            var state = PlayerStates.Read(player);
+            dead = state?.Is(PlayerStateId.Dead) == true;
+            idle = InspectIdle(state);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return; }
         Client.Post(() =>
         {
+            if (session != Client.ServerWorldSession || player != Client.LocalPlayer) return;
             OnPreviewHolding(holding);
             _pvDead = dead;
+            _pvInspectIdle = idle;
+            _pvInspectAt = Environment.TickCount64;
         });
     }
 

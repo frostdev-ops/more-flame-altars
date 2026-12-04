@@ -58,6 +58,51 @@ public sealed class PlacedAltarTests
             Say($"altar {name} {altar}: at {P(pos)}, zone centre {P(zone.Center)}, {F(zone.Half.X * 2)} x {F(zone.Half.Y * 2)} x {F(zone.Half.Z * 2)} m");
         }
         Directory.CreateDirectory(Path.GetDirectoryName(StatePath)!);
+        // The host's inspection gate must read every named state on this server build (unknown states disable it).
+        // The client uses the same named states through its prediction snapshot.
+        var mod = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("MoreFlameAltars.MoreFlameAltarsMod"))
+            .First(t => t is not null)!;
+        var idle = mod.GetMethod("InspectIdle", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var state = PlayerStates.Read(player.Entity);
+        var flags = new[] { PlayerStateId.Dead, PlayerStateId.Spawning, PlayerStateId.InCombat,
+            PlayerStateId.InRangeCombat, PlayerStateId.Blocking, PlayerStateId.Dodging, PlayerStateId.InTargetLockCombatMode }
+            .ToDictionary(s => s, s => state?.Check(s));
+        var states = string.Join(", ", flags.Select(p => $"{p.Key}={p.Value?.ToString() ?? "unknown"}"));
+        Assert.True(flags.Values.All(v => v is not null), $"every inspection state is readable ({states})");
+        // A lab bot does not acknowledge client replication and can keep Spawning set even after Gameplay Ready.
+        // It should then be refused, not mistaken for an idle real player.
+        Assert.Equal(flags.Values.All(v => v == false), (bool)idle.Invoke(null, [state])!, $"the inspection gate follows the live states ({states})");
+        // Test only managed copies of that snapshot: clear the seven flags, then set each in turn. No game memory is
+        // changed. This proves the positive idle path too, despite a bot retaining its spawn flag.
+        var nativeField = typeof(PlayerSnapshot).GetField("N", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var clone = typeof(object).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        PlayerSnapshot CopyWith(PlayerStateId? active)
+        {
+            var copy = (PlayerSnapshot)clone.Invoke(state!, null)!;
+            var native = nativeField.GetValue(state)!;
+            var pin = System.Runtime.InteropServices.GCHandle.Alloc(native, System.Runtime.InteropServices.GCHandleType.Pinned);
+            try
+            {
+                var values = pin.AddrOfPinnedObject() + (int)System.Runtime.InteropServices.Marshal.OffsetOf(native.GetType(), "Values");
+                foreach (var flag in flags.Keys)
+                {
+                    var raw = (int)PlayerStates.InfoOf(flag)!.Raw;
+                    Assert.True(raw is >= 0 and < 64, $"{flag} is a flag in this build");
+                    var slot = values + ((ushort)flag >> 8) * sizeof(ulong);
+                    var bits = (ulong)System.Runtime.InteropServices.Marshal.ReadInt64(slot) & ~(1UL << raw);
+                    if (flag == active) bits |= 1UL << raw;
+                    System.Runtime.InteropServices.Marshal.WriteInt64(slot, (long)bits);
+                }
+            }
+            finally { pin.Free(); }
+            nativeField.SetValue(copy, native);
+            return copy;
+        }
+        Assert.True((bool)idle.Invoke(null, [CopyWith(null)])!, "known idle flags enable inspection");
+        foreach (var flag in flags.Keys)
+            Assert.False((bool)idle.Invoke(null, [CopyWith(flag)])!, $"{flag} disables inspection");
+        placed["inspectionGate"] = true;
+        placed["inspectionStates"] = states;
         File.WriteAllText(StatePath, placed.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         Say($"wrote {StatePath}");
     }

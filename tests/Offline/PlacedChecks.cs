@@ -27,11 +27,11 @@ internal static class PlacedChecks
         var b = Altar(202, 1, 4, 0);
         var far = Altar(303, 2, 100, 0);
         PreviewZone[] zones = [a, b, far];
-        Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(100, 30, 0), 101) == a,
-            "a hosted world: the hit entity is the server's altar, wherever the hit point lies");
+        Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(100, 30, 0), 101) is null,
+            "a hosted world's entity pick cannot override an occluding hit surface");
         Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(0.4, 11.5, 0.3), 0) == a, "a joined game: a hit on the altar's pedestal is that altar");
-        Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(0.4, 11.5, 0.3), 999) == a,
-            "a hosted world whose hit entity is no altar: the position decides");
+        Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(0.4, 11.5, 0.3), 999) is null,
+            "a hosted world whose hit entity is no altar: no inspection");
         Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(2.6, 11, 0), 0) == b, "between two altars: the nearer one (b at 1.4 m, a at 2.6 m)");
         Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(-2.4, 10, 0), 0) == a, "2.4 m from the altar still counts");
         Check(PreviewGeometry.AltarUnder(zones, new WorldPosition(-2.6, 10, 0), 0) is null, "2.6 m from every altar: none");

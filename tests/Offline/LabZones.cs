@@ -28,7 +28,9 @@ internal static class LabZones
         var zones = (PreviewZone[])data.GetType().GetProperty("Zones")!.GetValue(data)!;
         var names = (Dictionary<int, string>)data.GetType().GetProperty("Names")!.GetValue(data)!;
 
-        var me = PreviewGeometry.AltarUnder(zones, hit, 0);  // a joined game: the position decides
+        // Synthetic fresh entity hit, not a game-client ray: a joined game's id is unrelated to the server's.
+        var me = PreviewGeometry.InspectTarget(zones, new CrosshairHit { IsHit = true, Position = hit,
+            Entity = new EntityId(uint.MaxValue), Distance = 7, Sequence = 1 }, hosting: false);
         object? view = null;
         if (me is not null)
         {

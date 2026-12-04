@@ -249,9 +249,9 @@ internal static class PreviewGeometry
     internal static bool PinLeft(PreviewProbe p) => p.Distance > PinLeaveMetres;
 
     /// <summary>Whether the server answers zones asked around <paramref name="point"/>: within <see cref="ZonesAskRadius"/>
-    /// of the asking player's character, or anywhere while its position is unknown (the zones are what the game shows).</summary>
+    /// of the asking player's character. No scan while that position is unknown.</summary>
     internal static bool ZonesAllowed(WorldPosition? player, WorldPosition point) =>
-        player is not { } p || Horizontal(p, point) <= ZonesAskRadius;
+        player is { } p && Horizontal(p, point) <= ZonesAskRadius;
 
     /// <summary>The game's full build-zone sizes at altar levels 1 to 5 (game data 1287369), before any setting.</summary>
     internal static readonly Vector3[] GameSizes =
@@ -567,16 +567,23 @@ internal static class PreviewGeometry
 
     // ------------------------------------------------------------------------------------------- a placed altar's area
 
-    /// <summary>The placed altar the crosshair is on: the zone whose altar is <paramref name="entity"/> (a world this game
-    /// hosts, where its entity ids are the server's; 0 elsewhere), else the nearest altar whose position is within
-    /// <see cref="AltarPickMetres"/> of <paramref name="hit"/>. Null when none.</summary>
+    /// <summary>The placed altar at the nearest hit surface. A host also requires the hit entity to be that altar:
+    /// Crosshair's entity can be its second hit, so even an exact id must agree with the surface position. A joined
+    /// game's ids differ; there the nearest altar position decides, but not an ambiguous tie.</summary>
     internal static PreviewZone? AltarUnder(IReadOnlyList<PreviewZone> zones, WorldPosition hit, uint entity)
     {
-        if (entity != 0 && zones.FirstOrDefault(z => z.Altar == entity) is { } exact) return exact;
-        return zones.Where(z => Horizontal(z.AltarAt, hit) <= AltarPickMetres && hit.Y >= z.AltarAt.Y - AltarPickBelow &&
-                                hit.Y <= z.AltarAt.Y + AltarPickAbove)
-            .MinBy(z => Horizontal(z.AltarAt, hit));
+        var near = zones.Where(z => (entity == 0 || z.Altar == entity) && Horizontal(z.AltarAt, hit) <= AltarPickMetres &&
+                                   hit.Y >= z.AltarAt.Y - AltarPickBelow && hit.Y <= z.AltarAt.Y + AltarPickAbove)
+            .OrderBy(z => Horizontal(z.AltarAt, hit)).Take(2).ToArray();
+        if (near.Length == 0 || (near.Length == 2 && Math.Abs(Horizontal(near[0].AltarAt, hit) - Horizontal(near[1].AltarAt, hit)) < 0.01)) return null;
+        return near[0];
     }
+
+    /// <summary>Only a fresh entity hit within the game's trace reach, never ground beside an altar. The game's trace
+    /// supplies occlusion; server ids are used only on a host.</summary>
+    internal static PreviewZone? InspectTarget(IReadOnlyList<PreviewZone> zones, CrosshairHit hit, bool hosting) =>
+        hit.IsFresh && hit.IsHit && hit.HasEntity && hit.Distance is >= 0 and <= 31 && hit.Position is { } at
+            ? AltarUnder(zones, at, hosting ? hit.Entity.Value : 0) : null;
 
     /// <summary>A placed altar's areas to draw: its area now (the server's box) and the larger ones of its next levels around
     /// the same centre, as level 1 to 5 boxes, and the first one to draw (its level now). An area of no known level is

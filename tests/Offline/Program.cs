@@ -649,6 +649,7 @@ RunPath("switching the merge off while it is in effect", () =>
 // the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
 RunPath("placement preview", () => checks += PreviewChecks.Run());
 RunPath("a placed altar's build area (0.5.6)", () => checks += PlacedChecks.Run());
+RunPath("0.5.6 inspection review regressions", () => checks += InspectionChecks.Run());
 
 // placeReach (0.5.2): the boot patch, the maths at several reaches, the wire both ways: tests/Offline/ReachChecks.cs
 RunPath("placing reach", () => checks += ReachChecks.Run());

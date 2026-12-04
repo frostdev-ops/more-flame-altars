@@ -72,6 +72,8 @@ public sealed partial class MoreFlameAltarsMod
     private uint _pvPinSeq;  // the ask number when the altar was pinned
     private WorldPosition _pvFace;  // where the player was when pinning: the placed altar faces there
     private volatile bool _pvDead;  // the local player's character is dead (a host learns it from its server part)
+    private volatile bool _pvInspectIdle;  // a host's server-side combat reading; unknown means no inspection
+    private long _pvInspectAt;
     private string _pvLastHeadline = "";
     private bool _pvNoServer;
     private PreviewProbe? _pvProbe;
@@ -315,8 +317,11 @@ public sealed partial class MoreFlameAltarsMod
         var show = cfg.PlacementPreview && holding == true;
         _pvScreen = Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
         // not holding one: the placed altar the crosshair is on, whose build area the pin key shows (0.5.6); in play only
-        var look = cfg.PlacementPreview && holding != true && _pvPlaced is null && !_pvDead && PreviewKeysLive() ? LookedAtAltar(now) : null;
-        keys.Pin.Enabled = keys.PinPad.Enabled = (show || look is not null || _pvPlaced is not null) && PreviewKeysLive();
+        var inspectIdle = cfg.PlacementPreview && holding != true && ReadInspectIdle(now);
+        if (_pvPlaced is not null && !inspectIdle) ClosePlaced(null);  // combat takes back its camera and right-stick click
+        var inspectLive = InspectKeysLive(_pvScreen, _window is { Open: true }, inspectIdle);
+        var look = inspectLive && _pvPlaced is null ? LookedAtAltar(now) : null;
+        keys.Pin.Enabled = keys.PinPad.Enabled = (show && PreviewKeysLive()) || (inspectLive && (look is not null || _pvPlaced is not null));
         SetPinnedKeys();
         PlacingStep(now);
         if (!show && look is null && _pvPlaced is null)
@@ -363,10 +368,11 @@ public sealed partial class MoreFlameAltarsMod
     private void SetPinnedKeys()
     {
         var live = PreviewKeysLive();
-        bool pinned = _pin is not null && live, placed = _pvPlaced is not null && live;
+        bool pinned = _pin is not null && live,
+            placed = _pvPlaced is not null && InspectKeysLive(_pvScreen, _window is { Open: true }, true);
         // a key held into the chat, a menu or the Flame Altars window never reports its release to its switched-off
         // binding: held keys need a new press
-        if ((_pin is not null || _pvPlaced is not null) && !live) _pvArmed.Clear();
+        if ((_pin is not null && !live) || (_pvPlaced is not null && !placed)) _pvArmed.Clear();
         var keys = _pvKeys!;
         foreach (var b in keys.Pinned) b.Enabled = pinned || (placed && keys.Placed.Contains(b));
         _pvPinnedNow = pinned || placed;
@@ -383,6 +389,24 @@ public sealed partial class MoreFlameAltarsMod
 
     private bool PreviewKeysLive() => PreviewKeysLive(_pvScreen, _window is { Open: true });
 
+    // Inspection is stricter than placement: it must never take the game's lock-on button on an unknown screen or
+    // while combat/death is unknown. These are Kiln's named states, not game-build offsets or raw flag numbers.
+    internal static bool InspectKeysLive(ScreenKind screen, bool windowOpen, bool idle) =>
+        screen == ScreenKind.InGame && !windowOpen && idle;
+
+    internal static bool InspectIdle(PlayerSnapshot? state) => state is not null &&
+        state.Check(PlayerStateId.Dead) == false && state.Check(PlayerStateId.Spawning) == false &&
+        state.Check(PlayerStateId.InCombat) == false && state.Check(PlayerStateId.InRangeCombat) == false &&
+        state.Check(PlayerStateId.Blocking) == false && state.Check(PlayerStateId.Dodging) == false &&
+        state.Check(PlayerStateId.InTargetLockCombatMode) == false;
+
+    private bool ReadInspectIdle(long now)
+    {
+        if (Client.IsHosting) return _pvInspectIdle && now - _pvInspectAt <= 500;
+        try { return InspectIdle(PlayerStates.Read(Client.LocalPlayer)); }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return false; }
+    }
+
     /// <summary>The game's screen keeps the pin: play, and the text chat (its keys rest meanwhile). A menu ends it.</summary>
     internal static bool PinKept(ScreenKind screen) => PinKeysLive(screen) || screen == ScreenKind.Chat;
 
@@ -398,7 +422,7 @@ public sealed partial class MoreFlameAltarsMod
                 try
                 {
                     _pvLocalHeld = PlayerStates.EquipmentOf(Client.LocalPlayer) is { } eq ? (eq.Held.Id == PreviewGeometry.FlameAltarItem ? 1 : 0) : -1;
-                    _pvDead = (_pin is not null || _pvPlaced is not null) && PlayerStates.Is(Client.LocalPlayer, PlayerStateId.Dead);
+                    _pvDead = PlayerStates.Is(Client.LocalPlayer, PlayerStateId.Dead);
                 }
                 catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
                 {
@@ -409,7 +433,7 @@ public sealed partial class MoreFlameAltarsMod
             else if (now >= _pvHostAskNext)
             {
                 // a world this game hosts: its player is the server world's, read on the server's tick
-                _pvHostAskNext = now + 1000;
+                _pvHostAskNext = now + 250;
                 var player = Client.LocalPlayer;
                 Context.Scheduler.Post(() => TellHostHolding(player));
             }
@@ -485,6 +509,8 @@ public sealed partial class MoreFlameAltarsMod
         _pvServerHolding = -1;
         _pvLocalHeld = -1;
         _pvDead = false;
+        _pvInspectIdle = false;
+        _pvInspectAt = _pvHeldNext = _pvHostAskNext = 0;
         if (_pvPlacing is { } open)
             PlaceLog(open.No, $"{open.Request}: left unanswered ({open.Last}): the world ended or changed", warn: true);
         _pvPlacing = null;
@@ -612,11 +638,11 @@ public sealed partial class MoreFlameAltarsMod
     /// placed object, a creature), not on the ground.</summary>
     private PreviewZone? LookedAtAltar(long now)
     {
-        if (!Crosshair.Available || !Crosshair.TryGet(out var hit) || !hit.IsHit || hit.Position is not { } at) return null;
-        if (hit.HasEntity) AskZones(now, at);
-        if (_pvData is not { } d || _pvNoServer) return null;
+        if (!Crosshair.Available || !Crosshair.TryGet(out var hit) || !hit.IsHit || !hit.HasEntity || hit.Position is not { } at) return null;
+        AskZones(now, at);
+        if (_pvData is not { } d || _pvNoServer || now - d.At > ZonesEveryMs * 2) return null;
         // a world this game hosts has the server's entity ids; a joined game's ids are its own, so there the position decides
-        var look = PreviewGeometry.AltarUnder(d.Zones, at, Client.IsHosting && hit.HasEntity ? hit.Entity.Value : 0);
+        var look = PreviewGeometry.InspectTarget(d.Zones, hit, Client.IsHosting);
         if (look?.Altar != _pvLookAltar)
         {
             _pvLookAltar = look?.Altar;
@@ -664,7 +690,12 @@ public sealed partial class MoreFlameAltarsMod
         var placed = _pvPlaced!;
         var view = placed.View;
         var keys = _pvKeys!;
-        if (!PinKept(_pvScreen))
+        if (_pvData is not { } current || now - current.At > ZonesEveryMs * 2)
+        {
+            ClosePlaced("The altar's build area is no longer being updated. Move closer and look at it again.");
+            return;
+        }
+        if (_pvScreen is not (ScreenKind.InGame or ScreenKind.Chat))
         {
             if (_pvOffScreenSince == 0) _pvOffScreenSince = now;
             else if (now - _pvOffScreenSince > 300) { ClosePlaced(null); return; }
@@ -1227,6 +1258,7 @@ public sealed partial class MoreFlameAltarsMod
     {
         var f = _pvFrame;
         if (f is null || e.MenuOpen) return;
+        if (f.Hint && !InspectKeysLive(e.Screen.Kind, false, true)) return; // the render screen can advance before the next client tick
         if (e.Screen.Kind is not (ScreenKind.InGame or ScreenKind.Chat or ScreenKind.None or ScreenKind.Other)) return;
         var t = Environment.TickCount64 / 1000.0;
         if (f.Levels.Length > 0)

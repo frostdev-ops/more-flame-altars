@@ -199,7 +199,7 @@ internal static class PreviewChecks
         Check(PreviewGeometry.ProbeRefusal(3, me, null) is { Ground: false, Verdict: ProbeVerdict.Unknown, Distance: -1 },
             "where the server can't say where the character is: no ground ray");
         Check(PreviewGeometry.ZonesAllowed(me, new WorldPosition(1250, 0, 1100)) && !PreviewGeometry.ZonesAllowed(me, new WorldPosition(1400, 0, 1000)) &&
-              PreviewGeometry.ZonesAllowed(null, new WorldPosition(9000, 0, 9000)), "zones only around the character (300 m), or anywhere when its position is unknown");
+              !PreviewGeometry.ZonesAllowed(null, new WorldPosition(9000, 0, 9000)), "zones only around a known character position (300 m)");
         Check(PreviewGeometry.ProbeRadius >= PreviewGeometry.ReachMetres + PreviewGeometry.MoveRadius + 8 &&
               PreviewGeometry.PinLeaveMetres > PreviewGeometry.ProbeRadius, "the bound holds every pin the game could place, and the pin goes only past it");
         Check(RefusedRoundTrip(), "a refused probe passes the client's decoder");
