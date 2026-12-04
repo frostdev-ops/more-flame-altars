@@ -525,6 +525,122 @@ internal static class PreviewGeometry
         return names[(int)Math.Round(deg / 45) % 8];
     }
 
+    // ------------------------------------------------------------------------------------------- height and facing
+
+    /// <summary>How deep the game's own cursor sets a Flame Altar into the ground it is aimed at: the item's
+    /// cursorConfig.pivotOffset y (game data: pivotOffset (0, 0.5, 0), autoCenterPivot on). The cursor's transform takes
+    /// the pivot off the aimed point as its last step (client 27093864: the builder at 0x29be50, out = pos - R * pivot at
+    /// 0x29d494..0x29d5d1), so a hand-placed altar's origin is half a metre under the ground it was aimed at. Its 0.5 m
+    /// voxel snap comes after; a pinned altar does not snap, so it may stand up to a quarter metre off a hand-placed one.
+    /// 0.5.0 to 0.5.6 placed the pinned altar at the ground itself: half a metre higher, "on top".</summary>
+    internal const double HandSink = 0.5;
+
+    /// <summary>One step of the height control, metres.</summary>
+    internal const double SinkStep = 0.25;
+
+    /// <summary>The height control's travel from the keys: up to 1 m above the ground, down to 2 m under it. The setting
+    /// takes any height; one set past this stays where it is until stepped back.</summary>
+    internal const double SinkMostUp = 1, SinkMostDown = 2;
+
+    /// <summary>The height control's marks: on the ground, half a metre down (as by hand), 1 m down.</summary>
+    internal static readonly double[] SinkPresets = [0, HandSink, 1];
+
+    /// <summary>A sink the control can use: <see cref="HandSink"/> for one that is not a number.</summary>
+    internal static double SinkOrHand(double sink) => double.IsFinite(sink) ? sink : HandSink;
+
+    /// <summary><paramref name="sink"/> (metres under the ground, negative above it) moved <paramref name="steps"/> steps of
+    /// <see cref="SinkStep"/> down (positive) or up (negative), on the step grid, within the keys' travel (or where it
+    /// already was past it).</summary>
+    internal static double StepSink(double sink, int steps)
+    {
+        sink = SinkOrHand(sink);
+        if (steps == 0) return sink;
+        var snapped = Math.Round(sink / SinkStep) * SinkStep;
+        var next = snapped + steps * SinkStep;
+        var lo = Math.Min(-SinkMostUp, snapped);
+        var hi = Math.Max(SinkMostDown, snapped);
+        var result = Math.Clamp(next, lo, hi);
+        return Math.Abs(result) < 1e-9 ? 0 : result;
+    }
+
+    /// <summary>Where the altar's origin goes for <paramref name="ground"/> and <paramref name="sink"/>: straight down by the
+    /// sink (the game's pivot is straight down too: the altar only turns about the vertical).</summary>
+    internal static WorldPosition Sunk(WorldPosition ground, double sink) => ground with { Y = ground.Y - SinkOrHand(sink) };
+
+    /// <summary>A sink a client may send: a number, and the altar it puts there still inside the world (any depth or
+    /// height otherwise: the game's server judges the spot).</summary>
+    internal static bool SinkValid(double sink, WorldPosition ground) =>
+        double.IsFinite(sink) && PreviewWire.Finite(Sunk(ground, sink)) && PreviewWire.InWorld(Sunk(ground, sink));
+
+    /// <summary>The four ways the altar can face, as quarter turns from north: 0 north, 1 east, 2 south, 3 west. The game
+    /// turns a Flame Altar only along the world grid (game data: axisRotationY automatic and manual WorldGrid; the cursor
+    /// quantizes the yaw to pi/2 at 0x29c37e), so its build area stays a square to the map. 0.5.0 to 0.5.6 turned the
+    /// pinned altar freely toward the character, 45 degrees when standing diagonally to it: a diamond.</summary>
+    internal static int QuarterTowards(double dx, double dz)
+    {
+        if (!double.IsFinite(dx) || !double.IsFinite(dz) || (Math.Abs(dx) < 1e-9 && Math.Abs(dz) < 1e-9)) return 0;
+        var q = (int)Math.Floor(Math.Atan2(dx, dz) / (Math.PI / 2) + 0.5);
+        return ((q % 4) + 4) % 4;
+    }
+
+    /// <summary>The quarter <paramref name="facing"/> means for an altar at <paramref name="altar"/> with the character at
+    /// <paramref name="player"/>: toward the character along the grid, or the way chosen.</summary>
+    internal static int Quarter(AltarFacing facing, WorldPosition altar, WorldPosition player) => facing switch
+    {
+        AltarFacing.North => 0,
+        AltarFacing.East => 1,
+        AltarFacing.South => 2,
+        AltarFacing.West => 3,
+        _ => QuarterTowards(player.X - altar.X, player.Z - altar.Z),
+    };
+
+    /// <summary><paramref name="facing"/> turned <paramref name="by"/> quarters, clockwise seen from above (north, east,
+    /// south, west) for positive. Landing on the quarter toward the character gives <see cref="AltarFacing.You"/>, so a
+    /// full turn passes "facing you" and keeps it.</summary>
+    internal static AltarFacing Turn(AltarFacing facing, int by, WorldPosition altar, WorldPosition player)
+    {
+        if (!Enum.IsDefined(facing)) facing = AltarFacing.You;
+        if (by == 0) return facing;
+        var q = ((Quarter(facing, altar, player) + by) % 4 + 4) % 4;
+        return q == Quarter(AltarFacing.You, altar, player) ? AltarFacing.You : (AltarFacing)(q + 1);
+    }
+
+    /// <summary>The rotation of an altar facing <paramref name="quarter"/>: about the vertical, local +z to north, east,
+    /// south or west (exact, so the game's grid check sees a whole quarter).</summary>
+    internal static Quaternion QuarterRotation(int quarter)
+    {
+        const float h = 0.70710677f;
+        return (((quarter % 4) + 4) % 4) switch
+        {
+            1 => new Quaternion(0, h, 0, h),
+            2 => new Quaternion(0, 1, 0, 0),
+            3 => new Quaternion(0, h, 0, -h),
+            _ => Quaternion.Identity,
+        };
+    }
+
+    /// <summary>A quarter's direction: "north", "east", "south", "west".</summary>
+    internal static string QuarterName(int quarter) => (((quarter % 4) + 4) % 4) switch
+    {
+        1 => "east",
+        2 => "south",
+        3 => "west",
+        _ => "north",
+    };
+
+    /// <summary>A height in the panel's words: "On the ground", "Half a metre down (as by hand)", "1 m down", "0.5 m up".</summary>
+    internal static string SinkWords(double sink)
+    {
+        sink = SinkOrHand(sink);
+        if (Math.Abs(sink) < 0.005) return "On the ground";
+        if (Math.Abs(sink - HandSink) < 0.005) return "Half a metre down (as by hand)";
+        return sink > 0 ? $"{sink:0.##} m down" : $"{-sink:0.##} m up";
+    }
+
+    /// <summary>A facing in the panel's words: "Facing you (north)", "Facing east".</summary>
+    internal static string FacingWords(AltarFacing facing, int quarter) =>
+        facing == AltarFacing.You || !Enum.IsDefined(facing) ? $"Facing you ({QuarterName(quarter)})" : $"Facing {QuarterName(quarter)}";
+
     // ------------------------------------------------------------------------------------------- the words
 
     /// <summary>A base's name for the hint: the name a player gave its altar, else where it lies from
@@ -679,4 +795,16 @@ internal enum PlaceOutcome : byte
     Cancelled,
     /// <summary>Kiln lost track of it and no altar came.</summary>
     Lost,
+}
+
+/// <summary>Which way a pinned Flame Altar faces (the placeFacing setting): toward your character along the world grid,
+/// or a set direction. The game turns the altar only in quarter turns, so its build area stays square to the map.</summary>
+public enum AltarFacing : byte
+{
+    /// <summary>Toward your character, the nearest of the four directions (as the game's own cursor does).</summary>
+    You = 0,
+    North = 1,
+    East = 2,
+    South = 3,
+    West = 4,
 }

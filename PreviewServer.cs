@@ -32,7 +32,7 @@ public sealed partial class MoreFlameAltarsMod
         if (player.IsNone || !IsServerSide || !_previewRate.Allow(player.Value, m.Kind, Environment.TickCount64)) return;
         try
         {
-            if (m.Kind == PreviewAskKind.Probe) PreviewSend(player, ProbeAt(m.Seq, m.Point, player));
+            if (m.Kind == PreviewAskKind.Probe) PreviewSend(player, ProbeAt(m.Seq, m.Point, player, m.Sink));
             // only around the asking player's character (the preview asks around its crosshair or its pin): no scan of
             // the world's bases from afar; the client keeps what it had and asks again
             else if (PreviewGeometry.ZonesAllowed(AltarPosition(player), m.Point)) PreviewSend(player, ZonesNear(m.Seq, m.Point));
@@ -165,8 +165,9 @@ public sealed partial class MoreFlameAltarsMod
     private float ReachSaid() => (float)PreviewGeometry.SessionReach(ReachNow());
 
     /// <summary>The ground under a pinned spot and what the server can tell of it (tick thread). The ray goes only within
-    /// <see cref="PreviewGeometry.ProbeRadius"/> of the asking player's character.</summary>
-    private PreviewProbe ProbeAt(uint seq, WorldPosition point, EntityId player)
+    /// <see cref="PreviewGeometry.ProbeRadius"/> of the asking player's character. The reach is judged to the altar,
+    /// <paramref name="sink"/> metres under the ground found (0.5.7; 0 from older clients, which placed at the ground).</summary>
+    private PreviewProbe ProbeAt(uint seq, WorldPosition point, EntityId player, double sink = 0)
     {
         // a ground ray only near the asking player's character, and none where the server can't say where it is
         var me = AltarPosition(player);
@@ -181,7 +182,8 @@ public sealed partial class MoreFlameAltarsMod
             return new PreviewProbe(seq, false, point, ProbeVerdict.Unknown, (float)me!.Value.DistanceTo(point), reach);
         var ground = r.Hit is not null;
         var at = ground ? r.Hit!.Position : point;
-        var distance = (float)me!.Value.DistanceTo(at);
+        // the answer carries the ground (the pin's height); the distance is to where the altar goes
+        var distance = (float)me!.Value.DistanceTo(PreviewGeometry.Sunk(at, sink));
         var (altars, allowed) = AltarCountNow();
         // judged by the reach this server's game runs with (its item data), which the answer carries
         return new PreviewProbe(seq, ground, at, PreviewGeometry.Judge(ground, distance, altars, allowed, reach), distance, reach);

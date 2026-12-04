@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.7
+
+- Flame Altars placed from the view from above (F5) now go half a metre into the ground, like the ones you place
+  yourself. Before, they stood on top of the ground.
+- They also face straight north, east, south or west, the way the game turns altars, so the build area stays a
+  square. Before, standing at an angle to the spot could turn the altar 45 degrees, and its build area showed as a
+  diamond.
+- New: choose the height and the facing before you place. While the altar is pinned, `R` and `F` raise and lower it
+  a quarter metre at a time (from 1 m above the ground to 2 m into it), and `Q` and `E` turn it. On a controller,
+  press the left stick, then use the d-pad. A card at the side shows the altar in the ground and a compass, and an
+  arrow on the map shows which way it will face. Your last choice is kept for next time (`placeDepth` and
+  `placeFacing` in the settings). The game still checks the spot when you place.
+- Thanks to HadToRegister for the idea, and for spotting the turned altar.
+- Still needs Kiln 0.2.0-dev.32.14 or later. Put 0.5.7 on the server and every player.
+
 ## 0.5.6
 
 - See any placed Flame Altar's build area from above. Look at an altar that already stands and press F5 (controller:

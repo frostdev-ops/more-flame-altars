@@ -10,6 +10,9 @@
 // Since 0.5.6 (HadToRegister's ask: he carried a spare altar only to see an area), the same view shows a placed altar's
 // build area: look at an altar that stands and press the pin key. Its area now, its next levels' areas and the altars
 // near it, from the server's zones as for the preview; nothing moves or is placed, and the same keys close it.
+// Since 0.5.7 (HadToRegister again: an altar placed from above stood on top of the ground, turned 45 degrees) the pinned
+// altar goes half a metre into the ground and faces along the grid as a hand-placed one does, and a card at the side sets
+// its height (R/F) and facing (Q/E), drawn as a side view and a compass; the last choice is kept in the player's config.
 //
 // Threads: key handlers (window and pad threads) only queue; the client tick (the game's main thread) decides everything
 // and publishes one immutable frame; the render handler (render thread) draws that frame and nothing else of ours.
@@ -35,10 +38,15 @@ public sealed partial class MoreFlameAltarsMod
     /// <param name="FromLevel">The first of <paramref name="Levels"/> drawn, bold (a placed altar's level now; 1 for a new one).</param>
     /// <param name="Placed">A placed altar's build area (0.5.6): nothing moves, no circle to move in.</param>
     /// <param name="Hint">Only the one-line hint that the crosshair is on a placed altar (its headline).</param>
+    /// <param name="Sink">A pinned altar's height control (0.5.7): metres under the ground; NaN when it does not show.</param>
+    /// <param name="Quarter">The way a pinned altar faces: 0 north, 1 east, 2 south, 3 west; -1 none.</param>
+    /// <param name="AimWords">The height and the facing in words; <paramref name="AimKeys"/> their keys, one line each.</param>
+    /// <param name="Adjust">The controller's d-pad sets the height and facing now (LS), not the altar's spot.</param>
     private sealed record PvFrame(
         bool Pinned, bool TopDown, WorldPosition Altar, ZoneBox[] Levels, int ZoomLevel, Color Tone,
         string Headline, string Upgrade, string Probe, Color ProbeTone, string Keys, string? Notice,
-        PvNear[] Near, bool Outlines, WorldPosition Origin, long Changed, int FromLevel = 1, bool Placed = false, bool Hint = false);
+        PvNear[] Near, bool Outlines, WorldPosition Origin, long Changed, int FromLevel = 1, bool Placed = false, bool Hint = false,
+        double Sink = double.NaN, int Quarter = -1, string[]? AimWords = null, string[]? AimKeys = null, bool Adjust = false);
 
     /// <summary>A nearby altar as drawn: its zone, its label, whether the new altar would merge with its base.</summary>
     private sealed record PvNear(ZoneBox Box, WorldPosition AltarAt, string Label, bool Merges, bool Abandoned);
@@ -70,7 +78,9 @@ public sealed partial class MoreFlameAltarsMod
     private int _pvLocalHeld = -1, _pvProbeRev = -1, _pvPinGen;
     private long _pvLastTick, _pvHeldNext, _pvHostAskNext, _pvZonesNext, _pvProbeNext, _pvProbeAsked, _pvChanged, _pvOffScreenSince;
     private uint _pvPinSeq;  // the ask number when the altar was pinned
-    private WorldPosition _pvFace;  // where the player was when pinning: the placed altar faces there
+    private WorldPosition _pvFace;  // where the player was when pinning: an altar facing "you" faces there (along the grid)
+    private bool _pvAdjust;         // the controller's d-pad sets the height and facing (LS switches), not the spot
+    private int _pvProbeAimRev = -1;
     private volatile bool _pvDead;  // the local player's character is dead (a host learns it from its server part)
     private volatile bool _pvInspectIdle;  // a host's server-side combat reading; unknown means no inspection
     private long _pvInspectAt;
@@ -120,6 +130,7 @@ public sealed partial class MoreFlameAltarsMod
         public required KeyBinding Up, Down, Left, Right, UpPad, DownPad, LeftPad, RightPad;
         public required KeyBinding PanUp, PanDown, PanLeft, PanRight, ZoomIn, ZoomOut, Closer, Farther, CloserPad, FartherPad;
         public required KeyBinding Place, PlacePad, CancelPad, Reset, ResetPad, OutlinesPad;
+        public required KeyBinding Raise, Lower, TurnLeft, TurnRight, AdjustPad;
 
         private KeyBinding[]? _pinned;
 
@@ -128,6 +139,7 @@ public sealed partial class MoreFlameAltarsMod
         [
             Up, Down, Left, Right, UpPad, DownPad, LeftPad, RightPad, PanUp, PanDown, PanLeft, PanRight, ZoomIn, ZoomOut,
             Closer, Farther, CloserPad, FartherPad, Place, PlacePad, CancelPad, Reset, ResetPad, OutlinesPad,
+            Raise, Lower, TurnLeft, TurnRight, AdjustPad,
         ];
 
         private HashSet<KeyBinding>? _placed;
@@ -179,6 +191,11 @@ public sealed partial class MoreFlameAltarsMod
             Reset = K("reset", "Backspace", "Pinned altar: back to where it was pinned"),
             ResetPad = K("reset.pad", "Pad:X", "Pinned altar: back to where it was pinned (controller)"),
             OutlinesPad = K("outlines.pad", "Pad:Y", "Pinned view: nearby altars' outlines on or off (controller)"),
+            Raise = K("raise", "R", "Pinned altar: a quarter metre higher"),
+            Lower = K("lower", "F", "Pinned altar: a quarter metre deeper into the ground"),
+            TurnLeft = K("turn.left", "Q", "Pinned altar: turn a quarter to the left"),
+            TurnRight = K("turn.right", "E", "Pinned altar: turn a quarter to the right"),
+            AdjustPad = K("adjust.pad", "Pad:LS", "Pinned altar: the d-pad sets its height and facing, or moves it again (controller)"),
         };
         _pvListener = KeyInput.Listen(OnPreviewKey, KeyListenFlags.Own | KeyListenFlags.Pointer | KeyListenFlags.Pad);
         if (!_pvListener.Ok) Log.Info($"More Flame Altars: the placement preview's mouse and Escape keys are off here ({_pvListener.Reason})");
@@ -456,6 +473,10 @@ public sealed partial class MoreFlameAltarsMod
         var sizes = _pvData?.Msg.Sizes ?? FallbackSizes();
         _pin = new PinView(at, sizes);
         _pvFace = Render.Camera.Valid ? Render.Camera.Pivot : at;  // the game's own view still: about the character
+        var cfg = Cfg().Value;
+        _pin.SetAim(cfg.PlaceDepth, cfg.PlaceFacing);  // the player's last choice (0.5.7)
+        _pvAdjust = false;
+        _pvProbeAimRev = -1;
         if (TryVisual(out var snap)) _pin.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
         _pvPinGen++;
         _pvCamFailed = false;
@@ -477,9 +498,39 @@ public sealed partial class MoreFlameAltarsMod
 
     private void Unpin(string? why)
     {
-        if (_pin is null) return;
+        if (_pin is not { } pin) return;
         _pin = null;
+        _pvAdjust = false;
+        SaveAim(pin.Sink, pin.Facing);
         EndView(why);
+    }
+
+    /// <summary>Keeps the pinned altar's height and facing for the next pin (0.5.7): saved in the player's own config when
+    /// they changed, on the mods' tick thread as <see cref="SetPreviewSetting"/> does. A kiln.log line, no toast.</summary>
+    private void SaveAim(double sink, AltarFacing facing)
+    {
+        Context.Scheduler.Post(() =>
+        {
+            var cfg = Cfg();
+            var changes = new List<(string Path, object Value)>();
+            if (Math.Abs(cfg.Value.PlaceDepth - sink) > 1e-6) changes.Add(("placeDepth", sink));
+            if (cfg.Value.PlaceFacing != facing) changes.Add(("placeFacing", facing));
+            foreach (var (path, value) in changes)
+            {
+                bool ok;
+                string error;
+                _saving = true;
+                try { ok = cfg.TrySet(path, value, out error); }
+                catch (Exception e) when (e is InvalidOperationException or ArgumentException or IOException)
+                {
+                    ok = false;
+                    error = e.Message;
+                }
+                finally { _saving = false; }
+                if (ok) Log.Info($"More Flame Altars: the pin's {path} kept for next time ({value})");
+                else Log.Warn($"More Flame Altars: the pin's {path} was not kept: {error}");
+            }
+        });
     }
 
     /// <summary>The view from above ends (a pin, a placed altar's area): the game's own view, the keys rest.</summary>
@@ -555,6 +606,21 @@ public sealed partial class MoreFlameAltarsMod
         var placePad = keys.PlacePad.TakePresses() > 0;
         var place = placeKey || placePad;
         var how = placeKey ? Key(keys.Place) : placePad ? Key(keys.PlacePad) : "";
+        // the height and the facing (0.5.7): R/F and Q/E; on a controller LS turns the d-pad over to them and back
+        if (keys.AdjustPad.TakePresses() % 2 == 1)
+        {
+            _pvAdjust = !_pvAdjust;
+            foreach (var b in (KeyBinding[])[keys.UpPad, keys.DownPad, keys.LeftPad, keys.RightPad]) _pvArmed.Remove(b);
+        }
+        var sinkSteps = keys.Lower.TakePresses() - keys.Raise.TakePresses();
+        var turn = keys.TurnRight.TakePresses() - keys.TurnLeft.TakePresses();
+        if (_pvAdjust)
+        {
+            sinkSteps += keys.DownPad.TakePresses() - keys.UpPad.TakePresses();
+            turn += keys.RightPad.TakePresses() - keys.LeftPad.TakePresses();
+        }
+        if (sinkSteps != 0) pin.StepSink(sinkSteps);
+        if (turn != 0) pin.Turn(turn, _pvFace);
         foreach (var b in (KeyBinding[])[keys.Up, keys.Down, keys.Left, keys.Right, keys.UpPad, keys.DownPad, keys.LeftPad, keys.RightPad,
                      keys.PanUp, keys.PanDown, keys.PanLeft, keys.PanRight])
         {
@@ -605,13 +671,16 @@ public sealed partial class MoreFlameAltarsMod
 
         // the ground under the moved altar, from the server: at most 10 asks a second while it moves (or the character walks),
         // one a second while both stand (the reach and the altar count it shows stay current)
-        if (PreviewGeometry.ProbeDue(pin.MoveRevision != _pvProbeRev || walking, now - _pvProbeAsked, now, _pvProbeNext))
+        // a new height asks too: the server's reach is to where the altar goes (0.5.7; an older server measures to the ground)
+        if (PreviewGeometry.ProbeDue(pin.MoveRevision != _pvProbeRev || pin.AimRevision != _pvProbeAimRev || walking,
+                now - _pvProbeAsked, now, _pvProbeNext))
         {
             _pvProbeNext = now + PreviewGeometry.ProbeEveryMs;
             _pvProbeAsked = now;
             _pvProbeRev = pin.MoveRevision;
+            _pvProbeAimRev = pin.AimRevision;
             _pvProbeSeq = ++_pvSeq;
-            PreviewAskServer(new PreviewAsk(PreviewAskKind.Probe, _pvProbeSeq, pin.Pin));
+            PreviewAskServer(new PreviewAsk(PreviewAskKind.Probe, _pvProbeSeq, pin.Pin, (float)pin.Sink));
         }
         while (_pvProbes.TryDequeue(out var probe))
         {
@@ -957,7 +1026,9 @@ public sealed partial class MoreFlameAltarsMod
         var distance = probe is { Verdict: not ProbeVerdict.Unknown } ? probe.Distance : -1;
         var reach = SessionReach();
         var aim = _pvAim;
-        PlaceLog(no, $"{how} at {At(pin.Pin)}, moved {pin.Moved:0.0} m from the pin; probe {probe?.Verdict.ToString() ?? "none"}" +
+        PlaceLog(no, $"{how} at {At(pin.Pin)} ({PreviewGeometry.SinkWords(pin.Sink).ToLowerInvariant()}, " +
+                     $"{PreviewGeometry.FacingWords(pin.Facing, pin.Quarter(_pvFace)).ToLowerInvariant()}), " +
+                     $"moved {pin.Moved:0.0} m from the pin; probe {probe?.Verdict.ToString() ?? "none"}" +
                      (distance >= 0 ? $", {distance:0.0} m from the character" : "") + $" (reach {MoreFlameAltarsMod.ReachWords(reach)}); " +
                      $"the character's own aim {AimWords(aim)}; " +
                      $"height {(pin.HeightKnown ? "known" : "not known")}");
@@ -998,11 +1069,13 @@ public sealed partial class MoreFlameAltarsMod
                    $"ground and pin again. {AimAdvice()}", "the character's own aim is on nothing (the game's cursor has no spot)", seconds: 8);
             return;
         }
-        var at = pin.Pin;
-        var me = _pvFace;
-        var yaw = Math.Atan2(me.X - at.X, me.Z - at.Z);  // the altar faces where the player stood when pinning
+        // as the game's own cursor places it: its origin under the ground by the height chosen (half a metre by default, the
+        // item's pivot), turned in whole quarters along the world grid (0.5.0 to 0.5.6: at the ground, turned freely toward
+        // where the player stood, so a diagonal stance gave a 45-degree altar and a diamond-shaped build area)
+        var at = pin.PlaceAt;
+        var quarter = pin.Quarter(_pvFace);
         BuildingInputResult r;
-        try { r = BuildingInput.Place(at, Quaternion.CreateFromAxisAngle(Vector3.UnitY, (float)yaw)); }
+        try { r = BuildingInput.Place(at, PreviewGeometry.QuarterRotation(quarter)); }
         catch (Exception e) when (e is KilnUnavailableException or ArgumentException or InvalidOperationException)
         {
             PlaceLog(no, $"Kiln's building input threw {e.GetType().Name}: {e.Message}", warn: true);
@@ -1015,7 +1088,8 @@ public sealed partial class MoreFlameAltarsMod
             Hud.Toast($"Not placed: {r.Reason}", ToastKind.Warning, 5);
             return;
         }
-        PlaceLog(no, $"{r.Request} submitted at {At(at)}, yaw {yaw * 180 / Math.PI:0} deg");
+        PlaceLog(no, $"{r.Request} submitted at {At(at)}, {pin.Sink:0.##} m under the ground at {pin.Pin.Y:0.00}, facing " +
+                     $"{PreviewGeometry.QuarterName(quarter)} ({quarter * 90} deg)");
         // a dispatched one still waiting for the zones (Kiln refuses a new place while one is queued or pressed) ends here
         // with its own line: every attempt has an outcome in kiln.log
         if (_pvPlacing is { } open)
@@ -1113,7 +1187,10 @@ public sealed partial class MoreFlameAltarsMod
         }
         var sizes = d?.Msg.Sizes ?? FallbackSizes();
         var offset = d?.Msg.Offset ?? Vector3.Zero;
-        var centre = new WorldPosition(a.X + offset.X, a.Y + offset.Y, a.Z + offset.Z);
+        // the zone is centred off the altar's origin, which goes under the ground: by the pin's height, or as the game's own
+        // cursor puts it (half a metre) for the altar in hand
+        var origin = pin?.PlaceAt ?? PreviewGeometry.Sunk(a, PreviewGeometry.HandSink);
+        var centre = new WorldPosition(origin.X + offset.X, origin.Y + offset.Y, origin.Z + offset.Z);
         var zones = d?.Zones ?? [];
         var verdict = PreviewGeometry.Predict(centre, sizes, zones, d?.Msg.MergedWorld ?? false);
         string Name(int key) => PreviewGeometry.BaseName(key, d?.Names ?? [], zones, a);
@@ -1151,9 +1228,27 @@ public sealed partial class MoreFlameAltarsMod
             probeTone = v switch { ProbeVerdict.Valid => SeparateTone, ProbeVerdict.Unknown => Neutral, _ => BadTone };
             if (v is ProbeVerdict.NoGround or ProbeVerdict.Limit or ProbeVerdict.TooFar) tone = BadTone;
         }
+        var quarter = pin?.Quarter(_pvFace) ?? -1;
         _pvFrame = new PvFrame(pin is not null, pin is not null && _pvLease is not null && !_pvCamFailed, a, levels, pin?.ZoomLevel ?? 0,
             tone, headline, upgrade, probeText, probeTone, KeysLine(keys, pin is not null), notice, near, cfg.PreviewOutlines,
-            pin?.Origin ?? a, _pvChanged);
+            pin?.Origin ?? a, _pvChanged,
+            Sink: pin?.Sink ?? double.NaN, Quarter: quarter,
+            AimWords: pin is null ? null : [PreviewGeometry.SinkWords(pin.Sink), PreviewGeometry.FacingWords(pin.Facing, quarter)],
+            AimKeys: pin is null ? null : AimKeys(keys), Adjust: pin is not null && _pvAdjust);
+    }
+
+    /// <summary>The height and facing card's keys (0.5.7), one line each; a key without a binding is left out.</summary>
+    private string[] AimKeys(PvKeys k)
+    {
+        static string Join(params (string Key, string What)[] parts) =>
+            string.Join(" · ", parts.Where(p => p.Key.Length > 0).Select(p => $"{p.Key} {p.What}"));
+        if (!_pvPadLast)
+            return [Join((Key(k.Raise), "higher"), (Key(k.Lower), "deeper")), Join((Key(k.TurnLeft), "turn left"), (Key(k.TurnRight), "turn right"))];
+        var adjust = Key(k.AdjustPad);
+        if (adjust.Length == 0) return ["Bind a controller key to \"set height and facing\"", "(Kiln menu > Keys)"];
+        return _pvAdjust
+            ? ["D-pad up/down: height · left/right: turn", $"{adjust}: back to moving the altar"]
+            : [$"{adjust}: height and facing", "with the d-pad"];
     }
 
     private static string NearLabel(PreviewZone z, PvData d, WorldPosition from)
@@ -1172,7 +1267,7 @@ public sealed partial class MoreFlameAltarsMod
                 ? $"{Key(k.PinPad)} pin and look from above"
                 : $"{Key(k.Pin)} pin and look from above · {Key(k.Outlines)} outlines · {Key(k.Toggle)} preview off";
         return _pvPadLast
-            ? $"D-pad move · right stick pan · {Key(k.CloserPad)}/{Key(k.FartherPad)} level · {Key(k.PlacePad)} place · {Key(k.ResetPad)} reset · {Key(k.OutlinesPad)} outlines · {Key(k.CancelPad)} cancel"
+            ? $"{(_pvAdjust ? "D-pad height and facing" : "D-pad move")} · right stick pan · {Key(k.CloserPad)}/{Key(k.FartherPad)} level · {Key(k.PlacePad)} place · {Key(k.ResetPad)} reset · {Key(k.OutlinesPad)} outlines · {Key(k.CancelPad)} cancel"
             : $"{Key(k.Up)}{Key(k.Left)}{Key(k.Down)}{Key(k.Right)} move · arrows pan · wheel zoom · {Key(k.Closer)}/{Key(k.Farther)} level · " +
               $"{Key(k.Place)} or click place · {Key(k.Reset)} reset · Esc or {Key(k.Pin)} cancel";
     }
@@ -1239,8 +1334,9 @@ public sealed partial class MoreFlameAltarsMod
         return true;
     }
 
-    /// <summary>The preview's own settings (each player's own; a server ignores them).</summary>
-    internal static readonly string[] PreviewSettings = ["placementPreview", "previewOutlines"];
+    /// <summary>The preview's own settings (each player's own; a server ignores them): the switches, and the pin's height and
+    /// facing (0.5.7).</summary>
+    internal static readonly string[] PreviewSettings = ["placementPreview", "previewOutlines", "placeDepth", "placeFacing"];
 
     /// <summary>A config change that touched only the preview's switches (and at least one): nothing to apply.</summary>
     internal static bool OnlyPreviewSettings(IEnumerable<string> paths)
@@ -1267,6 +1363,118 @@ public sealed partial class MoreFlameAltarsMod
             else if (e.World.Ready) DrawInWorld(e, f, t);
         }
         DrawPanel(e, f, t);
+        if (f.Pinned && !f.Placed && f.AimWords is { Length: 2 } words && f.AimKeys is { } aimKeys) DrawAimCard(e, f, words, aimKeys);
+    }
+
+    /// <summary>A quarter's way on this screen, one pixel long: north, east, south or west as the view shows them (the view
+    /// from above has north up; unmeasured, the same).</summary>
+    private Vector2 QuarterOnScreen(int quarter)
+    {
+        var axes = _pvAxes;
+        var east = axes is { } a && a.East.LengthSquared() > 1e-6f ? Vector2.Normalize(a.East) : new Vector2(1, 0);
+        var north = axes is { } b && b.North.LengthSquared() > 1e-6f ? Vector2.Normalize(b.North) : new Vector2(0, -1);
+        return (((quarter % 4) + 4) % 4) switch { 1 => east, 2 => -north, 3 => -east, _ => north };
+    }
+
+    /// <summary>A quarter's way in the world, one metre long (x east, z north).</summary>
+    private static (double X, double Z) QuarterInWorld(int quarter) =>
+        (((quarter % 4) + 4) % 4) switch { 1 => (1, 0), 2 => (0, -1), 3 => (-1, 0), _ => (0, 1) };
+
+    /// <summary>The pinned altar's height and facing (0.5.7), at the right of the screen: a side view of the altar and the
+    /// ground with the height's marks (on the ground, as by hand, 1 m down), and a compass of the four ways it can face,
+    /// turned as the view is, the chosen one lit. The keys under it.</summary>
+    private void DrawAimCard(RenderFrameEvent e, PvFrame f, string[] words, string[] aimKeys)
+    {
+        var d = e.Draw;
+        var s = e.Scale;
+        const double above = 3.8, below = 2.4;  // metres of the side view over and under the ground
+        float ppm = 22 * s, gaugeH = (float)((above + below) * ppm), compassR = 30 * s, pad = 14 * s;
+        var keyLines = aimKeys.Where(k => k.Length > 0).ToArray();
+        var width = Math.Max(236 * s, Math.Max(words.Max(w => d.MeasureText(w, 15 * s).Width),
+            keyLines.Length == 0 ? 0 : keyLines.Max(k => d.MeasureText(k, 12 * s).Width)) + 2 * pad);
+        var height = 10 * s + 17 * s + 22 * s + gaugeH + 12 * s + 17 * s + 22 * s + 2 * compassR + 30 * s + keyLines.Length * 15 * s + 8 * s;
+        var x1 = e.Width - 24 * s;
+        var x0 = x1 - width;
+        var y0 = Math.Max(12 * s, e.Height / 2f - height / 2);
+        var lit = f.Adjust ? EdgeTone : SeparateTone;
+        d.FillRect(x0, y0, x1, y0 + height, new Color(10, 14, 20, 190), 10 * s);
+        d.Rect(x0, y0, x1, y0 + height, f.Adjust ? EdgeTone : Alpha(Neutral, 0.22), (f.Adjust ? 2f : 1f) * s, 10 * s);
+        var y = y0 + 10 * s;
+        d.Text(x0 + pad, y, "Height", Alpha(Neutral, 0.7), 13 * s, TextAlign.Left, TextStyle.Shadow);
+        y += 17 * s;
+        d.Text(x0 + pad, y, words[0], lit, 15 * s, TextAlign.Left, TextStyle.Shadow);
+        y += 22 * s;
+
+        // the side view: the altar sunk by the height chosen, the earth over its buried part
+        float gx0 = x0 + pad, gx1 = x1 - pad, gy1 = y + gaugeH, ground = y + (float)(above * ppm);
+        var sink = Math.Clamp(PreviewGeometry.SinkOrHand(f.Sink), -(above - 2.7), below - 0.15);  // drawn within the view
+        var foot = ground + (float)(sink * ppm);
+        var cx = gx0 + (gx1 - gx0) * 0.66f;
+        DrawAltarSide(d, cx, foot, ppm);
+        d.FillRect(gx0, ground, gx1, gy1, new Color(84, 64, 44, 175), 3 * s);
+        d.Line(gx0, ground, gx1, ground, new Color(176, 146, 104), 2 * s);
+        foreach (var mark in PreviewGeometry.SinkPresets)
+        {
+            var my = ground + (float)(mark * ppm);
+            var on = Math.Abs(PreviewGeometry.SinkOrHand(f.Sink) - mark) < 0.005;
+            var col = on ? lit : Alpha(Neutral, 0.6);
+            d.Line(gx0, my, gx0 + 8 * s, my, col, 1.4f * s);
+            var label = mark == 0 ? "ground" : mark == PreviewGeometry.HandSink ? "as by hand" : $"{mark:0.#} m down";
+            d.Text(gx0 + 11 * s, my, label, col, 11 * s, TextAlign.Left, TextStyle.Outline, middle: true);
+        }
+        // the altar's foot, where the height is measured
+        var half = (float)(1.25 * ppm);
+        d.Line(cx - half - 4 * s, foot, cx + half + 4 * s, foot, lit, 1.6f * s);
+        d.Arrow(new Vector2(cx + half + 5 * s, foot), MathF.PI, 9 * s, lit);
+        y = gy1 + 12 * s;
+
+        // the compass, turned as the view is
+        d.Text(x0 + pad, y, "Facing", Alpha(Neutral, 0.7), 13 * s, TextAlign.Left, TextStyle.Shadow);
+        y += 17 * s;
+        d.Text(x0 + pad, y, words[1], lit, 15 * s, TextAlign.Left, TextStyle.Shadow);
+        y += 22 * s;
+        var c = new Vector2((x0 + x1) / 2, y + compassR + 6 * s);
+        d.Circle(c.X, c.Y, compassR, Alpha(Neutral, 0.28), 1.2f * s, 48);
+        for (var q = 0; q < 4; q++)
+        {
+            var dir = QuarterOnScreen(q);
+            var chosen = q == f.Quarter;
+            var col = chosen ? lit : Alpha(Neutral, 0.35);
+            var tip = c + dir * compassR;
+            d.Line(c + dir * (chosen ? 0 : 9 * s), tip - dir * 6 * s, col, (chosen ? 3f : 1.4f) * s);
+            d.Arrow(tip, MathF.Atan2(dir.Y, dir.X), (chosen ? 12 : 8) * s, col);
+            var letter = c + dir * (compassR + 11 * s);
+            d.Text(letter.X, letter.Y, "NESW"[q].ToString(), chosen ? lit : Alpha(Neutral, 0.55), 12 * s, TextAlign.Center,
+                TextStyle.Outline, middle: true);
+        }
+        d.FillCircle(c.X, c.Y, 3 * s, lit);
+        y = c.Y + compassR + 24 * s;
+        foreach (var line in keyLines)
+        {
+            d.Text((x0 + x1) / 2, y, line, Alpha(Neutral, 0.72), 12 * s, TextAlign.Center, TextStyle.Shadow);
+            y += 15 * s;
+        }
+    }
+
+    /// <summary>A Flame Altar from the side, its foot at (<paramref name="cx"/>, <paramref name="foot"/>),
+    /// <paramref name="ppm"/> pixels a metre: a plinth, a column, a bowl, the flame.</summary>
+    private static void DrawAltarSide(RenderDraw d, float cx, float foot, float ppm)
+    {
+        var stone = new Color(150, 158, 172);
+        var dark = new Color(112, 120, 134);
+        float M(double m) => (float)(m * ppm);
+        d.FillRect(cx - M(1.25), foot - M(0.45), cx + M(1.25), foot, dark, M(0.06));        // the plinth
+        d.FillRect(cx - M(0.5), foot - M(1.55), cx + M(0.5), foot - M(0.45), stone, 0);     // the column
+        Span<Vector2> bowl =
+        [
+            new(cx - M(1.05), foot - M(1.95)), new(cx + M(1.05), foot - M(1.95)),
+            new(cx + M(0.6), foot - M(1.55)), new(cx - M(0.6), foot - M(1.55)),
+        ];
+        d.FillPolygon(bowl, stone);                                                          // the bowl
+        d.FillCircle(cx, foot - M(2.15), M(0.28), MergeTone);                                // the flame
+        d.FillTriangle(new Vector2(cx, foot - M(2.7)), new Vector2(cx + M(0.27), foot - M(2.1)), new Vector2(cx - M(0.27), foot - M(2.1)),
+            MergeTone);
+        d.FillCircle(cx, foot - M(2.12), M(0.13), EdgeTone);
     }
 
     private static Color Alpha(Color c, double k) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * k, 0, 255));
@@ -1338,6 +1546,15 @@ public sealed partial class MoreFlameAltarsMod
             var pulse = f.Placed ? 1f : (float)(1 + 0.18 * Math.Sin(t * 5));
             e.Draw.FillCircle(pa.X, pa.Y, 6 * s * pulse, Alpha(f.Tone, 0.9));
             e.Draw.Circle(pa.X, pa.Y, 11 * s * pulse, f.Tone, 2 * s, 32);
+            // the way it faces (0.5.7): 4 m on the map, at least a short arrow out of the ring
+            var (fx, fz) = QuarterInWorld(f.Quarter);
+            if (f.Quarter >= 0 && P(new WorldPosition(f.Altar.X + 4 * fx, y, f.Altar.Z + 4 * fz), out var pf) && Vector2.Distance(pa, pf) > 0.5f)
+            {
+                var dir = Vector2.Normalize(pf - pa);
+                var tip = pa + dir * Math.Clamp(Vector2.Distance(pa, pf), 30 * s, 90 * s);
+                e.Draw.Line(pa + dir * 13 * s, tip - dir * 8 * s, f.Tone, 2.4f * s);
+                e.Draw.Arrow(tip, MathF.Atan2(dir.Y, dir.X), 12 * s, f.Tone);
+            }
         }
     }
 
@@ -1379,6 +1596,11 @@ public sealed partial class MoreFlameAltarsMod
         {
             w.Circle(f.Origin, PreviewGeometry.MoveRadius, Alpha(Neutral, 0.35), 1.2f * s);
             w.Marker(f.Altar, f.Tone, 12 * s * (float)(1 + 0.15 * Math.Sin(t * 5)), MarkerShape.Diamond);
+            if (f.Quarter >= 0)
+            {
+                var (fx, fz) = QuarterInWorld(f.Quarter);
+                w.Line(f.Altar, new WorldPosition(f.Altar.X + 3 * fx, y, f.Altar.Z + 3 * fz), f.Tone, 2.4f * s);
+            }
         }
         else w.Marker(f.Altar, f.Tone, 9 * s, MarkerShape.Diamond);
     }

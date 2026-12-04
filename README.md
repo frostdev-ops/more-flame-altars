@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.6, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
+> **Which version?** This README describes 0.5.7, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
 > to 0.2.0-dev.32.13, use **0.5.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
 > On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
@@ -61,6 +61,8 @@ area and the placing reach always wait for the next start.
 | `placeReach` | 32 | How far from your character a Flame Altar can be placed, in metres (8 to 64; 8 is the game's own). Applies at the next start. See [Placing reach](#placing-reach). |
 | `placementPreview` | true | Your game only, applies at once. The [placement preview](#placement-preview) while you hold a Flame Altar. `Ctrl+F5` switches it. |
 | `previewOutlines` | true | Your game only, applies at once. The preview's outlines and names of the altars near it. `Shift+F5` switches it. |
+| `placeDepth` | 0.5 | Your game only. How deep an altar placed from the pin goes into the ground, in metres: 0.5 as by hand, 0 on top of the ground, below 0 above it. `R` / `F` while pinned change it, and the last choice is kept here. See [Height and facing](#placement-preview). |
+| `placeFacing` | You | Your game only. Which way an altar placed from the pin faces: `You` (toward your character, the nearest of the four directions), `North`, `East`, `South` or `West`. `Q` / `E` while pinned turn it, and the last choice is kept here. |
 
 A level never gets less than the game gives it. With every setting at its lowest the mod changes nothing.
 
@@ -183,6 +185,19 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   beds or camps, something in the way, steep ground). Every attempt and its outcome is also a line in `kiln.log`
   ("pinned place #1: ..."), so a report can be read from the log. A moved altar is placed only once the server has
   found the ground at its spot (a moment after it stops).
+- **Height and facing (since 0.5.7):** a pinned altar goes half a metre into the ground and faces the nearest of north,
+  east, south and west toward you, as the game's own cursor places one, so its build area stays a square. (0.5.0 to
+  0.5.6 placed it on top of the ground, turned straight at where you stood: at an angle that was a 45-degree altar and
+  a diamond-shaped area.) A card at the right of the screen shows the altar from the side in the ground, with marks for
+  on the ground, as by hand and 1 m down, and a compass of the four ways it can face; an arrow at the pin on the map
+  shows its front. `R` raises and `F` lowers it a quarter metre at a time, from 1 m above the ground to 2 m into it;
+  `Q` and `E` turn it a quarter left or right ("Facing you" is one of the four stops). On a controller, press the left
+  stick: the d-pad then sets the height (up/down) and turns it (left/right); press it again to move the altar. Your
+  last choice is kept in your settings (`placeDepth`, `placeFacing`; any depth can be set there) for the next pin. The
+  reach the hint shows is measured to the altar under the ground, and the game still checks the spot when you place:
+  a depth or height it does not accept is refused like any other spot. A pinned altar is not snapped to the game's
+  half-metre grid, so it can stand up to a quarter metre higher or lower than one placed by hand at the same spot.
+  The idea is HadToRegister's.
 - **Keep your mouse still while pinned:** the view from above is the picture only; the mouse still turns your
   character's own (hidden) aim, and the game judges part of a placement (the spot is valid, nothing in the way, not
   too steep) with what is under that aim. Pan with the arrow keys. On a controller the right stick turns that aim as
@@ -206,6 +221,8 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
 | Zoom | wheel | the level steps (`LB` / `RB`) |
 | Fit the next smaller / larger level's area | `PageUp` / `PageDown` | `LB` / `RB` |
 | Place | `Space` or left click | `A` |
+| Higher / deeper (a quarter metre) | `R` / `F` | `LS` pressed, then d-pad up / down |
+| Turn a quarter left / right | `Q` / `E` | `LS` pressed, then d-pad left / right |
 | Back to where it was pinned | `Backspace` | `X` |
 | Outlines and names on or off | `Shift+F5` | `Y` |
 | Cancel | `Esc`, right click or `F5` | `B` |
@@ -363,7 +380,12 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.6, offline (`tests/Offline`, 4489 checks): which placed altar the crosshair is on (the server's id in a world you
+0.5.7, offline (`tests/Offline`, 4566 checks): the pinned altar's default height (half a metre under the
+ground, the game's own pivot) and facing (one of the four directions, never a diagonal, the exact quarter turns handed
+to the game), the height steps and travel (a depth past it from the settings kept), the turns and "facing you", the pin
+keeping both through moves and the reset, the probe's height on the wire (after everything a 0.5.6 server reads,
+refused only when not a number or out of the world) and the reach to the altar under the ground, and the choice kept
+in the player's config on the mods' tick. 0.5.6, offline (4489 checks): which placed altar the crosshair is on (the server's id in a world you
 host, with a matching nearest hit surface; a joined game uses an entity hit within 2.5 m of the altar and from
 a metre below its foot to 5 m above it, the nearer of two unless tied; never a terrain hit, stale ray or ray past 31 m), the areas
 drawn (its area now as the server sends it, its next levels' around the same centre, an area of no known level alone),
@@ -599,6 +621,11 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.7**: an altar placed from the pin goes half a metre into the ground and faces north, east, south or west, as
+  one placed by hand does (before, it stood on top of the ground and could be turned 45 degrees, with a diamond-shaped
+  build area). While pinned, `R` / `F` set its height and `Q` / `E` turn it (controller: `LS`, then the d-pad), shown
+  on a card at the side; the last choice is kept (`placeDepth`, `placeFacing`). Thanks to HadToRegister for the idea.
+  See [Placement preview](#placement-preview) and [CHANGELOG](CHANGELOG.md).
 - **0.5.6**: see any placed Flame Altar's build area from above: look at it and press `F5` (see
   [Placement preview](#placement-preview)); thanks to HadToRegister for the idea. The Kiln Launcher can now tell you
   when a new version is out (its `updates` follow this repository's releases) and links the Nexus page; thanks to Pawz

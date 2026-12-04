@@ -21,9 +21,16 @@ public enum PreviewAskKind : byte
 
 /// <summary>Client to server: zones near <see cref="Point"/>, or the ground under it.</summary>
 /// <param name="Seq">The client's number for the ask; the answer carries it.</param>
-public sealed record PreviewAsk(PreviewAskKind Kind, uint Seq, WorldPosition Point) : INetMessage<PreviewAsk>
+/// <param name="Sink">A probe's altar goes this many metres under the ground (negative: above it), 0.5.7: the server's
+/// reach is to the altar there. Sent after everything a 0.5.6 server reads, only for a probe and when not 0; read as 0
+/// when absent (a client before 0.5.7 placed at the ground).</param>
+public sealed record PreviewAsk(PreviewAskKind Kind, uint Seq, WorldPosition Point, float Sink = 0) : INetMessage<PreviewAsk>
 {
-    public void Encode(NetWriter w) => w.Byte((byte)Kind).UInt32(Seq).Position(Point);
+    public void Encode(NetWriter w)
+    {
+        w.Byte((byte)Kind).UInt32(Seq).Position(Point);
+        if (Kind == PreviewAskKind.Probe && Sink != 0) w.Single(Sink);
+    }
 
     public static PreviewAsk Decode(ref NetReader r)
     {
@@ -32,7 +39,10 @@ public sealed record PreviewAsk(PreviewAskKind Kind, uint Seq, WorldPosition Poi
         var p = new WorldPosition(r.Double(), r.Double(), r.Double());
         if (kind > (byte)PreviewAskKind.Probe || !PreviewWire.Finite(p) || !PreviewWire.InWorld(p))
             throw new NetFormatException("Invalid preview ask.");
-        return new((PreviewAskKind)kind, seq, p);
+        var sink = r.End ? 0f : r.Single();
+        // any depth or height the world holds: the game's server judges the spot at placing
+        if (!PreviewGeometry.SinkValid(sink, p)) throw new NetFormatException("Invalid preview ask.");
+        return new((PreviewAskKind)kind, seq, p, kind == (byte)PreviewAskKind.Probe ? sink : 0);
     }
 }
 

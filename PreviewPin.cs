@@ -2,7 +2,7 @@
 // The pinned altar and the top-down inspection view, as numbers: where the proposed altar stands (moved within a bound of
 // where it was pinned, its height from the server's ground answer), where the camera looks (over where it was pinned,
 // panned within the largest upgrade's area: moving the altar never moves the camera) and how high it sits (zoom steps
-// fitted to each altar level's area, or the wheel). No game calls:
+// fitted to each altar level's area, or the wheel), and how deep and which way the altar goes. No game calls:
 // PreviewClient.cs turns this into a camera request and drawing; tests/Offline/PreviewChecks.cs checks it.
 using System.Numerics;
 using Kiln;
@@ -44,6 +44,16 @@ internal sealed class PinView
 
     /// <summary>Bumped when the pin's x or z changed: the server is asked for the ground there.</summary>
     public int MoveRevision { get; private set; }
+
+    /// <summary>How far under the ground the altar goes, metres (negative: above it). Starts as the player's last choice;
+    /// <see cref="PreviewGeometry.HandSink"/> is where the game's own cursor puts it.</summary>
+    public double Sink { get; private set; } = PreviewGeometry.HandSink;
+
+    /// <summary>Which way the altar faces: toward the character along the grid, or a set direction.</summary>
+    public AltarFacing Facing { get; private set; }
+
+    /// <summary>Bumped when the height or the facing changed: the server is asked again (its reach is to the altar).</summary>
+    public int AimRevision { get; private set; }
 
     private double _fov = 60, _aspect = 16 / 9.0;
 
@@ -110,6 +120,44 @@ internal sealed class PinView
         HeightFrom = at;
     }
 
+    /// <summary>The height and facing the pin starts with (the player's last choice).</summary>
+    public void SetAim(double sink, AltarFacing facing)
+    {
+        var s = PreviewGeometry.SinkOrHand(sink);
+        var f = Enum.IsDefined(facing) ? facing : AltarFacing.You;
+        if (s == Sink && f == Facing) return;
+        (Sink, Facing) = (s, f);
+        AimRevision++;
+    }
+
+    /// <summary>The height control: <paramref name="steps"/> steps down (positive) or up (negative). False when it did not
+    /// change (at the end of the keys' travel).</summary>
+    public bool StepSink(int steps)
+    {
+        var s = PreviewGeometry.StepSink(Sink, steps);
+        if (Math.Abs(s - Sink) < 1e-9) return false;
+        Sink = s;
+        AimRevision++;
+        return true;
+    }
+
+    /// <summary>Turns the altar <paramref name="by"/> quarter turns, clockwise seen from above for positive, with the
+    /// character at <paramref name="player"/>.</summary>
+    public bool Turn(int by, WorldPosition player)
+    {
+        var f = PreviewGeometry.Turn(Facing, by, Pin, player);
+        if (f == Facing) return false;
+        Facing = f;
+        AimRevision++;
+        return true;
+    }
+
+    /// <summary>The quarter the altar faces with the character at <paramref name="player"/>: 0 north, 1 east, 2 south, 3 west.</summary>
+    public int Quarter(WorldPosition player) => PreviewGeometry.Quarter(Facing, Pin, player);
+
+    /// <summary>Where the altar's origin goes: the pin's ground, <see cref="Sink"/> down.</summary>
+    public WorldPosition PlaceAt => PreviewGeometry.Sunk(Pin, Sink);
+
     /// <summary>Moves the camera's target, held within the largest upgrade's area around where the altar was pinned.</summary>
     public void Pan(double dx, double dz)
     {
@@ -121,7 +169,8 @@ internal sealed class PinView
         CameraRevision++;
     }
 
-    /// <summary>Back to where it was pinned, at the crosshair's height there, the camera over it at the first level's area.</summary>
+    /// <summary>Back to where it was pinned, at the crosshair's height there, the camera over it at the first level's area.
+    /// The height and facing stay as chosen.</summary>
     public void Reset()
     {
         if (Pin.X != Origin.X || Pin.Z != Origin.Z) MoveRevision++;

@@ -68,6 +68,19 @@ public sealed class Settings
     [Comment("Your game only. The placement preview draws the outlines and names of the Flame Altars near it. Shift+F5 " +
              "switches it.")]
     public bool PreviewOutlines { get; set; } = true;
+
+    [Comment("Your game only. How deep a Flame Altar placed from the pin (F5, the view from above) goes into the ground, in " +
+             "metres: 0.5 is as deep as the game puts one you place yourself, 0 stands it on top of the ground, a negative " +
+             "number lifts it above the ground. While pinned, R and F (controller: LS, then the d-pad) change it, and your " +
+             "last choice is kept here. The game still checks the spot when you place."),
+     Range(-1, 2, 0.25, SoftMin = true, SoftMax = true)]
+    public double PlaceDepth { get; set; } = PreviewGeometry.HandSink;
+
+    [Comment("Your game only. Which way a Flame Altar placed from the pin faces: You (toward your character, the nearest " +
+             "of the four directions, as when you place one yourself), North, East, South or West. The game turns altars only " +
+             "in quarter turns, so the build area stays a square. While pinned, Q and E (controller: LS, then the d-pad) turn " +
+             "it, and your last choice is kept here.")]
+    public AltarFacing PlaceFacing { get; set; } = AltarFacing.You;
 }
 
 /// <summary>Raises the game's lists of Flame Altars and water sources per Flame level (keen::BalancingTable,

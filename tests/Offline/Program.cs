@@ -648,6 +648,7 @@ RunPath("switching the merge off while it is in effect", () =>
 
 // the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
 RunPath("placement preview", () => checks += PreviewChecks.Run());
+RunPath("the pinned altar's height and facing (0.5.7)", () => checks += HeightChecks.Run());
 RunPath("a placed altar's build area (0.5.6)", () => checks += PlacedChecks.Run());
 RunPath("0.5.6 inspection review regressions", () => checks += InspectionChecks.Run());
 
@@ -778,6 +779,53 @@ RunPath("the preview's switches write on the mods' tick", () =>
         Directory.Delete(tmp, recursive: true);
     }
 });
+
+// 0.5.7: the pin's height and facing are kept for the next pin, in the player's own config, written on the mods' tick as
+// the switches are; a height past the control's travel is the player's to set (a soft range), and the server ignores both
+RunPath("the pin's height and facing are kept", () =>
+{
+    var tmp = Path.Combine(Path.GetTempPath(), "mfa-offline-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(tmp);
+    var configDir = typeof(Config).Assembly.GetType("Kiln.KilnPaths")!.GetProperty("Config", BindingFlags.Public | BindingFlags.Static)!;
+    var previousDir = configDir.GetValue(null);
+    configDir.SetValue(null, tmp);
+    try
+    {
+        var cfg = Config.Register<ModSettings>(name: "aim");
+        var mod = OfflineMod();
+        modType.GetField("_cfg", instance)!.SetValue(mod, cfg);
+        var pending = (Queue<Action>)typeof(ModContext).GetField("Pending", instance)!.GetValue(mod.Context)!;
+        void RunTick()
+        {
+            while (pending.TryDequeue(out var work)) work();
+        }
+        object? FileValue(string path) => cfg.Entries.First(e => e.Path == path).FileValue;
+        Check(cfg.Value.PlaceDepth == 0.5 && cfg.Value.PlaceFacing == AltarFacing.You, "a new config: half a metre down, facing you");
+        Call(mod, "SaveAim", 0.0, AltarFacing.North);
+        Check(cfg.Value.PlaceDepth == 0.5 && pending.Count == 1, "nothing is written on the calling thread: one piece of tick work waits");
+        RunTick();
+        Check(cfg.Value.PlaceDepth == 0 && cfg.Value.PlaceFacing == AltarFacing.North && Convert.ToDouble(FileValue("placeDepth")) == 0 &&
+              string.Equals(FileValue("placeFacing")?.ToString(), "North", StringComparison.OrdinalIgnoreCase) &&
+              !(bool)modType.GetField("_saving", instance)!.GetValue(mod)!,
+            "on the mods' tick the height and facing are kept in the file, and the save guard is down again");
+        Call(mod, "SaveAim", 3.0, AltarFacing.North);
+        RunTick();
+        Check(cfg.Value.PlaceDepth == 3 && Convert.ToDouble(FileValue("placeDepth")) == 3,
+            "a depth past the control's travel is kept as it is (no limit of the mod's)");
+        Check(cfg.TrySet("placeFacing", "west", out _) && cfg.Value.PlaceFacing == AltarFacing.West &&
+              cfg.TrySet("placeDepth", -2.5, out _) && cfg.Value.PlaceDepth == -2.5, "a player may write either in the config");
+        Check(MoreFlameAltarsMod.OnlyPreviewSettings(["placeDepth", "placeFacing"]),
+            "a change of the pin's height and facing alone applies nothing of the world's numbers");
+        Check(!SettingIndex.Paths.Contains("placeDepth") && !SettingIndex.Paths.Contains("placeFacing"),
+            "the /altars window's messages never carry them");
+    }
+    finally
+    {
+        typeof(Config).GetMethod("Reset", statics)!.Invoke(null, null);
+        configDir.SetValue(null, previousDir);
+        Directory.Delete(tmp, recursive: true);
+    }
+});
 RunPath("the preview's server answer without a world", () =>
 {
     // no Kiln services here (no world, no build zones, no table): the server still answers, with the game's own sizes
@@ -790,7 +838,7 @@ RunPath("the preview's server answer without a world", () =>
     var r = new NetReader(w.WrittenSpan);
     Check(PreviewZones.Decode(ref r).Sizes.Length == 5, "and the answer passes the client's decoder");
     // no world here: the server can't say where the asking player stands, so it rays no ground for it
-    var p = (PreviewProbe)Call(OfflineMod(), "ProbeAt", 4u, new WorldPosition(3000, 850, 1500), new EntityId(77))!;
+    var p = (PreviewProbe)Call(OfflineMod(), "ProbeAt", 4u, new WorldPosition(3000, 850, 1500), new EntityId(77), 0.5)!;
     Check(p.Seq == 4 && !p.Ground && p.Verdict == ProbeVerdict.Unknown && p.Distance == -1,
         "a probe for a player whose position is unknown: no ground ray, the answer unknown");
 });
@@ -884,7 +932,7 @@ RunPath("the window without the chat", () =>
 });
 
 RunPath("Kiln base-menu guard warning", () => checks += GuardChecks.Run());
-RunPath("0.5.6 release metadata, update source and player notes", () => checks += ReleaseChecks.Run());
+RunPath("0.5.7 release metadata, update source and player notes", () => checks += ReleaseChecks.Run());
 
 if (failures.Count > 0)
 {
