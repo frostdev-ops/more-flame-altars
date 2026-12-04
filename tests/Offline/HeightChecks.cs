@@ -4,7 +4,9 @@
 // own cursor sets it (half a metre under the aimed ground), the height control's steps and travel, the four facings along
 // the world grid (never a diagonal) and the rotations handed to the game, the words, the pin's state, and the probe's
 // height on the wire (after everything a 0.5.6 server reads).
+using System.Collections.Concurrent;
 using System.Numerics;
+using System.Reflection;
 using Kiln;
 using MoreFlameAltars;
 
@@ -175,6 +177,32 @@ internal static class HeightChecks
         Check(Bytes(new PreviewAsk(PreviewAskKind.Zones, 1, at, 0.5f)).Length == 29 && Round(new PreviewAsk(PreviewAskKind.Zones, 1, at, 0.5f)).Sink == 0,
             "a zones ask carries no height");
         Check(Round(new PreviewAsk(PreviewAskKind.Probe, 7, at)).Sink == 0, "a probe from a client before 0.5.7: at the ground, where it placed");
+        // kiln.net pads the whole frame to 4 bytes (8-byte data header): a 29-byte ask has three zero bytes after it.
+        // Zones never carry a height; neither do 0.5.6 probes or a 0.5.7 probe set to ground level.
+        foreach (var kind in new[] { PreviewAskKind.Zones, PreviewAskKind.Probe })
+        foreach (var depth in new[] { 0f, 0.5f, -1f, 40f })
+        {
+            var message = new PreviewAsk(kind, 7, at, depth);
+            var bytes = Bytes(message);
+            Array.Resize(ref bytes, (bytes.Length + 3) & ~3);
+            var reader = new NetReader(bytes);
+            var decoded = PreviewAsk.Decode(ref reader);
+            Check(decoded == message with { Sink = kind == PreviewAskKind.Probe ? depth : 0 },
+                $"a game-transport-padded {kind} ask at depth {depth} decodes");
+        }
+        foreach (var length in new[] { 1, 2, 3 })
+        {
+            var truncated = plain.Concat(Enumerable.Repeat((byte)1, length)).ToArray();
+            Reject(() =>
+            {
+                var reader = new NetReader(truncated);
+                PreviewAsk.Decode(ref reader);
+            }, "nonzero truncated height bytes are not transport padding");
+        }
+        // The published 0.5.6 decoder reads only the original fields, leaving the appended height alone.
+        var oldReader = new NetReader(deep);
+        Check(oldReader.Byte() == (byte)PreviewAskKind.Probe && oldReader.UInt32() == 7 && oldReader.Position3() == at &&
+              oldReader.Remaining == sizeof(float), "a 0.5.6 server reads the original ask and ignores the new height");
         Check(Round(new PreviewAsk(PreviewAskKind.Probe, 7, at, -1f)).Sink == -1f && Round(new PreviewAsk(PreviewAskKind.Probe, 7, at, 40f)).Sink == 40f,
             "any height that keeps the altar in the world goes through: the game's server judges the spot");
         Reject(() => Round(new PreviewAsk(PreviewAskKind.Probe, 7, at, float.NaN)), "a height that is not a number");
@@ -190,6 +218,40 @@ internal static class HeightChecks
         Check(PreviewGeometry.Judge(true, me.DistanceTo(spot), -1, -1, 8) == ProbeVerdict.Valid &&
               PreviewGeometry.Judge(true, me.DistanceTo(PreviewGeometry.Sunk(spot, 2)), -1, -1, 8) == ProbeVerdict.TooFar,
             "the reach is judged to the altar, under the ground");
+        // ---- changing the height invalidates the previous reach verdict, including an answer already on the way
+        const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
+        var type = typeof(MoreFlameAltarsMod);
+        var mod = new MoreFlameAltarsMod();
+        void Set(string name, object value) => type.GetField(name, hidden)!.SetValue(mod, value);
+        object? Get(string name) => type.GetField(name, hidden)!.GetValue(mod);
+        var keysType = type.GetNestedType("PvKeys", BindingFlags.NonPublic)!;
+        var keys = Activator.CreateInstance(keysType, true)!;
+        var keyCtor = typeof(KeyBinding).GetConstructors(hidden).Single();
+        foreach (var field in keysType.GetFields(BindingFlags.Public | BindingFlags.Instance))
+            field.SetValue(keys, keyCtor.Invoke(["height." + field.Name, KeyChord.None, null, field.Name, "height", null]));
+        var raise = (KeyBinding)keysType.GetField("Raise")!.GetValue(keys)!;
+        typeof(KeyBinding).GetField("_presses", hidden)!.SetValue(raise, 6);
+        var changing = new PinView(spot, PreviewGeometry.GameSizes);
+        changing.SetAim(2, AltarFacing.You);
+        Set("_pvKeys", keys);
+        Set("_pvScreen", ScreenKind.InGame);
+        Set("_pin", changing);
+        Set("_pvCamFailed", true); // no camera service in this offline run
+        Set("_pvProbeNext", long.MaxValue); // no new network ask until the test lets one through
+        Set("_pvSeq", 8u);
+        Set("_pvProbeSeq", 8u);
+        var tooDeep = new PreviewProbe(7, true, spot, ProbeVerdict.TooFar, (float)me.DistanceTo(changing.PlaceAt), 8);
+        Set("_pvProbe", tooDeep);
+        ((ConcurrentQueue<PreviewProbe>)Get("_pvProbes")!).Enqueue(tooDeep with { Seq = 8 });
+        type.GetMethod("PinnedStep", hidden)!.Invoke(mod, [100L, 0.0]);
+        Check(changing.Sink == 0.5 && PreviewGeometry.Judge(true, me.DistanceTo(changing.PlaceAt), -1, -1, 8) == ProbeVerdict.Valid,
+            "raising the altar puts the final spot back within reach");
+        Check(Get("_pvProbe") is null, "the old too-far verdict and its late answer cannot block the newly reachable height");
+        Set("_pvProbeSeq", 9u);
+        ((ConcurrentQueue<PreviewProbe>)Get("_pvProbes")!).Enqueue(tooDeep with { Seq = 9, Verdict = ProbeVerdict.Valid,
+            Distance = (float)me.DistanceTo(changing.PlaceAt) });
+        type.GetMethod("PinnedStep", hidden)!.Invoke(mod, [200L, 0.0]);
+        Check(Get("_pvProbe") is PreviewProbe { Seq: 9, Verdict: ProbeVerdict.Valid }, "a new height's answer is accepted");
         return n;
     }
 }

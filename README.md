@@ -190,18 +190,19 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   0.5.6 placed it on top of the ground, turned straight at where you stood: at an angle that was a 45-degree altar and
   a diamond-shaped area.) A card at the right of the screen shows the altar from the side in the ground, with marks for
   on the ground, as by hand and 1 m down, and a compass of the four ways it can face; an arrow at the pin on the map
-  shows its front. `R` raises and `F` lowers it a quarter metre at a time, from 1 m above the ground to 2 m into it;
-  `Q` and `E` turn it a quarter left or right ("Facing you" is one of the four stops). On a controller, press the left
-  stick: the d-pad then sets the height (up/down) and turns it (left/right); press it again to move the altar. Your
-  last choice is kept in your settings (`placeDepth`, `placeFacing`; any depth can be set there) for the next pin. The
-  reach the hint shows is measured to the altar under the ground, and the game still checks the spot when you place:
+  shows the chosen direction. `R` raises and `F` lowers it a quarter metre at a time, from 1 m above the ground to
+  2 m into it; `Q` and `E` turn it a quarter left or right ("Facing you" is one of the four stops). On a controller,
+  press the left stick: the d-pad then sets the height (up/down) and turns it (left/right); press it again to move the
+  altar. These key presses and the left-stick click are kept from the game while pinned. Your last choice is kept in
+  your settings (`placeDepth`, `placeFacing`; any depth can be set there) for the next pin. The reach the hint shows
+  is measured to the altar under the ground, and the game still checks the spot when you place:
   a depth or height it does not accept is refused like any other spot. A pinned altar is not snapped to the game's
   half-metre grid, so it can stand up to a quarter metre higher or lower than one placed by hand at the same spot.
   The idea is HadToRegister's.
 - **Keep your mouse still while pinned:** the view from above is the picture only; the mouse still turns your
   character's own (hidden) aim, and the game judges part of a placement (the spot is valid, nothing in the way, not
   too steep) with what is under that aim. Pan with the arrow keys. On a controller the right stick turns that aim as
-  it pans the view (Kiln reads the controller but holds none of it), so pan only a little. If the aim leaves the
+  it pans the view (the stick's motion still reaches the game), so pan only a little. If the aim leaves the
   ground, the hint says so and placing waits: unpin, aim and pin again.
 - **Planning only:** the upgrade outlines show sizes; nothing is upgraded, protected, paid or counted.
 - **Multiplayer and dedicated servers:** the zones, names, sizes, the ground and the altar count come from the server's
@@ -380,12 +381,17 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.7, offline (`tests/Offline`, 4566 checks): the pinned altar's default height (half a metre under the
+0.5.7, offline (`tests/Offline`, 4583 checks): the pinned altar's default height (half a metre under the
 ground, the game's own pivot) and facing (one of the four directions, never a diagonal, the exact quarter turns handed
 to the game), the height steps and travel (a depth past it from the settings kept), the turns and "facing you", the pin
 keeping both through moves and the reset, the probe's height on the wire (after everything a 0.5.6 server reads,
-refused only when not a number or out of the world) and the reach to the altar under the ground, and the choice kept
-in the player's config on the mods' tick. 0.5.6, offline (4489 checks): which placed altar the crosshair is on (the server's id in a world you
+refused only when not a number or out of the world, including the game's zero padding on messages) and the reach to the
+altar under the ground. Changing height discards the old reach check and late answers for it. The choice is kept in the
+player's config on the mods' tick and loaded again on the next start; an older config gets the defaults. The supplied
+item data does not establish which side of the altar model is its visual front: "Facing you" and the arrow use its local
+forward direction (+Z), not a verified front of the model. No in-game check was run for 0.5.7.
+
+0.5.6, offline (4489 checks): which placed altar the crosshair is on (the server's id in a world you
 host, with a matching nearest hit surface; a joined game uses an entity hit within 2.5 m of the altar and from
 a metre below its foot to 5 m above it, the nearer of two unless tied; never a terrain hit, stale ray or ray past 31 m), the areas
 drawn (its area now as the server sends it, its next levels' around the same centre, an area of no known level alone),

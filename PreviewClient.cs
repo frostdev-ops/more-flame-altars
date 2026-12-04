@@ -77,7 +77,7 @@ public sealed partial class MoreFlameAltarsMod
     private uint _pvSession, _pvSeq, _pvProbeSeq;
     private int _pvLocalHeld = -1, _pvProbeRev = -1, _pvPinGen;
     private long _pvLastTick, _pvHeldNext, _pvHostAskNext, _pvZonesNext, _pvProbeNext, _pvProbeAsked, _pvChanged, _pvOffScreenSince;
-    private uint _pvPinSeq;  // the ask number when the altar was pinned
+    private uint _pvPinSeq;  // asks through this number predate the pin or its current height
     private WorldPosition _pvFace;  // where the player was when pinning: an altar facing "you" faces there (along the grid)
     private bool _pvAdjust;         // the controller's d-pad sets the height and facing (LS switches), not the spot
     private int _pvProbeAimRev = -1;
@@ -619,7 +619,13 @@ public sealed partial class MoreFlameAltarsMod
             sinkSteps += keys.DownPad.TakePresses() - keys.UpPad.TakePresses();
             turn += keys.RightPad.TakePresses() - keys.LeftPad.TakePresses();
         }
-        if (sinkSteps != 0) pin.StepSink(sinkSteps);
+        if (sinkSteps != 0 && pin.StepSink(sinkSteps))
+        {
+            // Reach was measured to the old height. Drop its verdict before a place in this tick, and ignore any
+            // replies already on the way for it; the next probe measures where the altar goes now.
+            _pvProbe = null;
+            _pvPinSeq = _pvSeq;
+        }
         if (turn != 0) pin.Turn(turn, _pvFace);
         foreach (var b in (KeyBinding[])[keys.Up, keys.Down, keys.Left, keys.Right, keys.UpPad, keys.DownPad, keys.LeftPad, keys.RightPad,
                      keys.PanUp, keys.PanDown, keys.PanLeft, keys.PanRight])

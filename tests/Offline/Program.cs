@@ -818,6 +818,14 @@ RunPath("the pin's height and facing are kept", () =>
             "a change of the pin's height and facing alone applies nothing of the world's numbers");
         Check(!SettingIndex.Paths.Contains("placeDepth") && !SettingIndex.Paths.Contains("placeFacing"),
             "the /altars window's messages never carry them");
+        typeof(Config).GetMethod("Reset", statics)!.Invoke(null, null);
+        var reloaded = Config.Register<ModSettings>(name: "aim");
+        Check(reloaded.Value.PlaceDepth == -2.5 && reloaded.Value.PlaceFacing == AltarFacing.West,
+            "the next start loads the player's saved height and facing, including a height outside the picker");
+        File.WriteAllText(Path.Combine(tmp, "aim-056.json"), "{ \"previewOutlines\": false }");
+        var upgraded = Config.Register<ModSettings>(name: "aim-056");
+        Check(upgraded.Value.PlaceDepth == 0.5 && upgraded.Value.PlaceFacing == AltarFacing.You && !upgraded.Value.PreviewOutlines,
+            "a 0.5.6 config gets the new defaults and keeps its existing settings");
     }
     finally
     {

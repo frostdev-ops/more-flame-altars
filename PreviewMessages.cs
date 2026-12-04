@@ -39,7 +39,11 @@ public sealed record PreviewAsk(PreviewAskKind Kind, uint Seq, WorldPosition Poi
         var p = new WorldPosition(r.Double(), r.Double(), r.Double());
         if (kind > (byte)PreviewAskKind.Probe || !PreviewWire.Finite(p) || !PreviewWire.InWorld(p))
             throw new NetFormatException("Invalid preview ask.");
-        var sink = r.End ? 0f : r.Single();
+        // kiln.net pads frames to 4 bytes: the 29-byte old ask (and every zones ask) can end with three zero
+        // bytes, not a height. A complete appended float is the 0.5.7 probe's height; old servers ignore it.
+        var sink = r.Remaining < sizeof(float) ? 0f : r.Single();
+        if (r.Remaining is > 0 and < sizeof(float) && r.Rest().IndexOfAnyExcept((byte)0) >= 0)
+            throw new NetFormatException("Invalid preview ask padding.");
         // any depth or height the world holds: the game's server judges the spot at placing
         if (!PreviewGeometry.SinkValid(sink, p)) throw new NetFormatException("Invalid preview ask.");
         return new((PreviewAskKind)kind, seq, p, kind == (byte)PreviewAskKind.Probe ? sink : 0);
