@@ -5,9 +5,10 @@
 More Flame Altars (bases) for your world, from the first Flame level on. Optionally more water sources, and bigger
 build areas around every altar. A Flame Altar can be placed up to 32 m from your character (the game's own is 8 m). And
 a placement preview: while you place an altar, see its build area, its neighbours' areas and whether it would merge
-with their base, then pin it and look from above.
+with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
+build area from above the same way.
 
-> **Which version?** This README describes 0.5.5, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
+> **Which version?** This README describes 0.5.6, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
 > to 0.2.0-dev.32.13, use **0.5.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
 > On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
@@ -157,6 +158,17 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   character while pinned: the distance is then asked as often as for a moving altar. The pin ends by itself when
   you put the altar away, open a game menu, die or end up far from it; in the text chat it stays, and the keys are the
   chat's while you type.
+- **A placed altar's build area (since 0.5.6):** look at a Flame Altar that already stands (no altar in your hand) and
+  a short hint says `F5 · See this altar's build area`. `F5` (controller: the right stick pressed) moves the view
+  straight above it, as for a pinned altar: its build area now, bold, with its level and size; the larger areas of its
+  next levels, lighter; and the altars near it as dashed outlines with their names, amber when they are in the same
+  base, blue for other bases, grey when abandoned. The hint names the altar (the name a player gave it, else "Flame
+  Altar") and says how many more altars share its base, or how far the nearest other base is. Pan with `W` `A` `S` `D`
+  or the arrow keys (controller: d-pad or right stick), zoom with the wheel or `PageUp` / `PageDown` (`LB` / `RB`);
+  `F5`, `Esc`, a click or `B` go back. Nothing in the world changes. It ends by itself as a pin does (a game menu,
+  death, a Flame Altar in hand) and when the altar is removed. It follows the preview's switch (`Ctrl+F5`) and
+  outlines (`Shift+F5`), and needs More Flame Altars 0.5.0 or later on the server, whose zones it shows. The idea is
+  HadToRegister's: he carried a spare altar only to see an area.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
   so the game's placement checks apply as for your own click (an altar inside or next to another altar's area is
   allowed: the game has no rule against it). `Esc`, a right click, `B` or `F5` cancel. A toast says whether the altar
@@ -344,6 +356,19 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.6, offline (`tests/Offline`, 4411 checks): which placed altar the crosshair is on (the server's id in a world you
+host, else within 2.5 m of the altar and from a metre below its foot to 5 m above it, the nearer of two), the areas
+drawn (its area now as the server sends it, its next levels' around the same centre, an area of no known level alone),
+the hint's words, and the generated manifest's `updates` (GitHub releases of frostdev-ops/more-flame-altars, the zip
+`more-flame-altars-<version>.zip`) and `url` (the Nexus page). On a lab server (Kiln 0.2.0-dev.32.16, dedicated
+server 26430253) with a bot player: `tests/LabTest`'s `Placed_altars_near_a_player` placed three altars near the bot
+(two in one base, one apart); a lab peer standing in for the bot's game asked the zones on the preview's channel as the
+mod's game does, and the answer, read with the mod's own code (`tests/Offline --lab-zones`), picked the altar under a
+hit on its pedestal, drew its five levels from its own, coloured the altar of its base amber and the other blue, said
+"One base with 1 more altar", picked nothing 3 m away, got no answer 400 m from the bot, and lost the removed altar's
+zone. Kiln 0.2.0-dev.32.16 loaded the manifest with no warning and `kiln lint` found nothing. Not checked, a real game
+only: the hint and the view from above themselves (the drawing, the camera, the keys and the clicks).
 
 0.5.5 passed 4,381 offline regression checks. These include the generated manifest's version and Kiln dependency,
 the player-facing changelog, and the client warning with a missing, off, pending or available `limits.altar_ui_guard`
@@ -562,6 +587,10 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.6**: see any placed Flame Altar's build area from above: look at it and press `F5` (see
+  [Placement preview](#placement-preview)); thanks to HadToRegister for the idea. The Kiln Launcher can now tell you
+  when a new version is out (its `updates` follow this repository's releases) and links the Nexus page; thanks to Pawz
+  for the suggestion. See [CHANGELOG](CHANGELOG.md).
 - **0.5.5** uses Kiln's client guard for base menus with more than 32 Flame Altars per base. Requires
   Kiln 0.2.0-dev.32.14 or later. HadToRegister saw the "guard for bases with more than 32 Flame Altars could not be
   installed" warning on 0.5.2; 0.5.4 already fixed it, and 0.5.5 makes it permanent by using Kiln's built-in guard,
@@ -673,6 +702,10 @@ lab=/path/to/lab
 dotnet build -c Release -t:KilnDeploy -p:KilnServer="$lab"
 (cd tests/LabTest && dotnet build -c Release -t:KilnDeploy -p:KilnServer="$lab")
 kiln run --server "$lab" --wait 300 && kiln test more-flame-altars-labtest --server "$lab" && kiln run --server "$lab" --stop
+# 0.5.6's lab check needs a bot player (Kiln's tools/labbot): Placed_altars_near_a_player places three altars near it,
+# a lab peer standing in for its game asks the zones on more-flame-altars:preview, and the answer is read with the mod's code
+kiln test more-flame-altars-labtest Placed_altars --server "$lab"
+dotnet run --project tests/Offline -c Release -- --lab-zones <answer.bin> <x,y,z>
 ```
 
 `art/` holds the banners and thumbnails (`art/compose.py` rebuilds them from `art/source/`, made with an image

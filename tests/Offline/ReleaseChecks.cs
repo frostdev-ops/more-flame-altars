@@ -19,17 +19,27 @@ internal static class ReleaseChecks
         Check(repo is not null, "the source worktree is available for release checks");
         var root = repo!.FullName;
         var project = XDocument.Load(Path.Combine(root, "MoreFlameAltars.csproj"));
-        Check(project.Descendants("Version").Single().Value == "0.5.5", "the project version is 0.5.5");
+        Check(project.Descendants("Version").Single().Value == "0.5.6", "the project version is 0.5.6");
         Check(project.Descendants("KilnDependency").Single(e => (string?)e.Attribute("Include") == "kiln")
             .Attribute("Version")!.Value == ">=0.2.0-dev.32.14", "the project requires Kiln dev.32.14 or newer");
         var assembly = typeof(MoreFlameAltarsMod).Assembly;
-        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.5",
-            "the built mod version is 0.5.5");
+        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.6",
+            "the built mod version is 0.5.6");
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "bin", configuration, "net10.0", "kiln.mod.json")));
         var mod = manifest.RootElement;
-        Check(mod.GetProperty("version").GetString() == "0.5.5" && mod.GetProperty("side").GetString() == "both",
-            "the generated manifest is 0.5.5 on both sides");
+        Check(mod.GetProperty("version").GetString() == "0.5.6" && mod.GetProperty("side").GetString() == "both",
+            "the generated manifest is 0.5.6 on both sides");
+        // 0.5.6: the launcher can tell players a new version is out (Pawz's suggestion), from the GitHub releases (tag
+        // v0.5.6, more-flame-altars-0.5.6.zip, as every release since 0.4.2), and links the Nexus page
+        Check(mod.GetProperty("url").GetString() == "https://www.nexusmods.com/enshrouded/mods/353", "the manifest's url is the Nexus page");
+        var updates = mod.GetProperty("updates");
+        Check(updates.GetProperty("provider").GetString() == "github" &&
+              updates.GetProperty("repository").GetString() == "frostdev-ops/more-flame-altars" &&
+              updates.GetProperty("asset").GetString() == "more-flame-altars-{version}.zip" &&
+              (!updates.TryGetProperty("tagPattern", out var tag) || tag.GetString() == "v{version}") &&
+              (!updates.TryGetProperty("channel", out var channel) || channel.GetString() == "stable"),
+            "the manifest's updates follow the stable GitHub releases of frostdev-ops/more-flame-altars");
         Check(mod.GetProperty("dependencies").GetProperty("kiln").GetString() == ">=0.2.0-dev.32.14",
             "the generated manifest enforces the Kiln guard dependency floor");
         var changelog = Path.Combine(root, "CHANGELOG.md");
@@ -42,6 +52,12 @@ internal static class ReleaseChecks
               entry.Contains("guard for bases with more than 32 Flame Altars could not be installed") &&
               entry.Contains("already fixed") && entry.Contains("permanent") && entry.Contains("Kiln's built-in guard") &&
               entry.Contains("follows game updates"), "0.5.5 includes the requested HadToRegister warning history and permanent fix");
+        var latest = notes.Split("## 0.5.6", 2);
+        Check(latest.Length == 2 && notes.IndexOf("## 0.5.6", StringComparison.Ordinal) < notes.IndexOf("## 0.5.5", StringComparison.Ordinal),
+            "the changelog's newest entry is 0.5.6");
+        var entry056 = string.Join(" ", latest[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Check(entry056.Contains("HadToRegister") && entry056.Contains("F5") && entry056.Contains("build area") && entry056.Contains("Pawz"),
+            "0.5.6 thanks HadToRegister for the build area view and Pawz for the update notice");
         return n;
     }
 }

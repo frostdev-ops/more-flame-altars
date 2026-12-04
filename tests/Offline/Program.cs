@@ -883,7 +883,7 @@ RunPath("the window without the chat", () =>
 });
 
 RunPath("Kiln base-menu guard warning", () => checks += GuardChecks.Run());
-RunPath("0.5.5 release metadata and player note", () => checks += ReleaseChecks.Run());
+RunPath("0.5.6 release metadata, update source and player notes", () => checks += ReleaseChecks.Run());
 
 if (failures.Count > 0)
 {
