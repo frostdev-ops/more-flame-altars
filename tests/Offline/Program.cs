@@ -7,6 +7,9 @@ using Kiln;
 using MoreFlameAltars;
 using ModSettings = MoreFlameAltars.Settings;
 
+// a lab answer read with the mod's own code (LabZones.cs), not the regression checks
+if (args is ["--lab-zones", ..]) Environment.Exit(LabZones.Run(args[1..]));
+
 var modType = typeof(MoreFlameAltarsMod);
 const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
 const BindingFlags statics = BindingFlags.Static | BindingFlags.NonPublic;
@@ -645,6 +648,7 @@ RunPath("switching the merge off while it is in effect", () =>
 
 // the placement preview (0.5.0): tests/Offline/PreviewChecks.cs
 RunPath("placement preview", () => checks += PreviewChecks.Run());
+RunPath("a placed altar's build area (0.5.6)", () => checks += PlacedChecks.Run());
 
 // placeReach (0.5.2): the boot patch, the maths at several reaches, the wire both ways: tests/Offline/ReachChecks.cs
 RunPath("placing reach", () => checks += ReachChecks.Run());

@@ -7,6 +7,9 @@
 // level's area, the wheel, panning, and moving the altar within 16 m, its height from the server's ground ray. The place
 // key places it there through the game's own building input (Kiln.Client's BuildingInput), so the game's placement checks
 // apply as for a click. Keyboard, mouse and controller; every key is in the Kiln menu's Keys page.
+// Since 0.5.6 (HadToRegister's ask: he carried a spare altar only to see an area), the same view shows a placed altar's
+// build area: look at an altar that stands and press the pin key. Its area now, its next levels' areas and the altars
+// near it, from the server's zones as for the preview; nothing moves or is placed, and the same keys close it.
 //
 // Threads: key handlers (window and pad threads) only queue; the client tick (the game's main thread) decides everything
 // and publishes one immutable frame; the render handler (render thread) draws that frame and nothing else of ours.
@@ -29,10 +32,13 @@ public sealed partial class MoreFlameAltarsMod
     private sealed record PvData(PreviewZones Msg, PreviewZone[] Zones, Dictionary<int, string> Names, long At);
 
     /// <summary>One frame of the preview for the render thread (made on the client tick, swapped whole).</summary>
+    /// <param name="FromLevel">The first of <paramref name="Levels"/> drawn, bold (a placed altar's level now; 1 for a new one).</param>
+    /// <param name="Placed">A placed altar's build area (0.5.6): nothing moves, no circle to move in.</param>
+    /// <param name="Hint">Only the one-line hint that the crosshair is on a placed altar (its headline).</param>
     private sealed record PvFrame(
         bool Pinned, bool TopDown, WorldPosition Altar, ZoneBox[] Levels, int ZoomLevel, Color Tone,
         string Headline, string Upgrade, string Probe, Color ProbeTone, string Keys, string? Notice,
-        PvNear[] Near, bool Outlines, WorldPosition Origin, long Changed);
+        PvNear[] Near, bool Outlines, WorldPosition Origin, long Changed, int FromLevel = 1, bool Placed = false, bool Hint = false);
 
     /// <summary>A nearby altar as drawn: its zone, its label, whether the new altar would merge with its base.</summary>
     private sealed record PvNear(ZoneBox Box, WorldPosition AltarAt, string Label, bool Merges, bool Abandoned);
@@ -77,6 +83,7 @@ public sealed partial class MoreFlameAltarsMod
     private PvPlacing? _pvPlacing;
     private AimState _pvAim = new(AimRead.Unknown, -1);  // the character's own aim while pinned (PreviewGeometry.Aim)
     private int _pvPlaceNo;                              // pinned place attempts this start, for kiln.log
+    private PvPlaced? _pvPlaced;  // a placed altar's build area, open (0.5.6)
     private readonly HashSet<string> _pvShadowSaid = [];
     private readonly Dictionary<string, int> _pvStepErrors = [];
 
@@ -95,6 +102,16 @@ public sealed partial class MoreFlameAltarsMod
         public BuildingInputState Last = BuildingInputState.Queued;
     }
 
+    /// <summary>A placed altar's build area seen from above (main thread): the altar the crosshair was on when the pin key
+    /// was pressed, its zone as the server last sent it, and the camera over that zone (panned and zoomed, never moved).</summary>
+    private sealed class PvPlaced
+    {
+        public required uint Altar;          // the server's id of the altar: its zone is found by it in every answer
+        public required PreviewZone Zone;
+        public required PinView View;
+        public required long Opened;         // an answer that came after this and lacks the altar: it is gone
+    }
+
     private sealed class PvKeys
     {
         public required KeyBinding Toggle, Outlines, Pin, PinPad;
@@ -109,6 +126,15 @@ public sealed partial class MoreFlameAltarsMod
         [
             Up, Down, Left, Right, UpPad, DownPad, LeftPad, RightPad, PanUp, PanDown, PanLeft, PanRight, ZoomIn, ZoomOut,
             Closer, Farther, CloserPad, FartherPad, Place, PlacePad, CancelPad, Reset, ResetPad, OutlinesPad,
+        ];
+
+        private HashSet<KeyBinding>? _placed;
+
+        /// <summary>The keys of a placed altar's build area (0.5.6): the pinned keys but placing and the reset; the moves pan.</summary>
+        public HashSet<KeyBinding> Placed => _placed ??=
+        [
+            Up, Down, Left, Right, UpPad, DownPad, LeftPad, RightPad, PanUp, PanDown, PanLeft, PanRight, ZoomIn, ZoomOut,
+            Closer, Farther, CloserPad, FartherPad, CancelPad, OutlinesPad,
         ];
     }
 
@@ -125,16 +151,16 @@ public sealed partial class MoreFlameAltarsMod
         {
             Toggle = K("toggle", "Ctrl+F5", "Placement preview on or off", pinnedOnly: false),
             Outlines = K("outlines", "Shift+F5", "Placement preview: nearby altars' outlines and names on or off", pinnedOnly: false),
-            Pin = K("pin", "F5", "Placement preview: pin the altar and look from above (again: unpin)"),
-            PinPad = K("pin.pad", "Pad:RS", "Placement preview: pin and look from above (controller)"),
-            Up = K("move.up", "W", "Pinned altar: move up the screen"),
-            Down = K("move.down", "S", "Pinned altar: move down the screen"),
-            Left = K("move.left", "A", "Pinned altar: move left"),
-            Right = K("move.right", "D", "Pinned altar: move right"),
-            UpPad = K("move.up.pad", "Pad:Up", "Pinned altar: move up the screen (controller)"),
-            DownPad = K("move.down.pad", "Pad:Down", "Pinned altar: move down the screen (controller)"),
-            LeftPad = K("move.left.pad", "Pad:Left", "Pinned altar: move left (controller)"),
-            RightPad = K("move.right.pad", "Pad:Right", "Pinned altar: move right (controller)"),
+            Pin = K("pin", "F5", "Placement preview: pin the altar and look from above (again: unpin); at a placed altar: see its build area"),
+            PinPad = K("pin.pad", "Pad:RS", "Placement preview: pin and look from above, or a placed altar's build area (controller)"),
+            Up = K("move.up", "W", "Pinned altar: move up the screen (build area view: pan)"),
+            Down = K("move.down", "S", "Pinned altar: move down the screen (build area view: pan)"),
+            Left = K("move.left", "A", "Pinned altar: move left (build area view: pan)"),
+            Right = K("move.right", "D", "Pinned altar: move right (build area view: pan)"),
+            UpPad = K("move.up.pad", "Pad:Up", "Pinned altar: move up the screen; build area view: pan (controller)"),
+            DownPad = K("move.down.pad", "Pad:Down", "Pinned altar: move down the screen; build area view: pan (controller)"),
+            LeftPad = K("move.left.pad", "Pad:Left", "Pinned altar: move left; build area view: pan (controller)"),
+            RightPad = K("move.right.pad", "Pad:Right", "Pinned altar: move right; build area view: pan (controller)"),
             PanUp = K("pan.up", "Up", "Pinned view: pan up"),
             PanDown = K("pan.down", "Down", "Pinned view: pan down"),
             PanLeft = K("pan.left", "Left", "Pinned view: pan left"),
@@ -147,7 +173,7 @@ public sealed partial class MoreFlameAltarsMod
             FartherPad = K("level.up.pad", "Pad:RB", "Pinned view: larger altar level's area (controller)"),
             Place = K("place", "Space", "Pinned altar: place it here (also a left click)"),
             PlacePad = K("place.pad", "Pad:A", "Pinned altar: place it here (controller)"),
-            CancelPad = K("cancel.pad", "Pad:B", "Pinned altar: cancel (controller; Escape or a right click on the keyboard)"),
+            CancelPad = K("cancel.pad", "Pad:B", "Pinned altar or build area view: cancel (controller; Escape or a right click on the keyboard)"),
             Reset = K("reset", "Backspace", "Pinned altar: back to where it was pinned"),
             ResetPad = K("reset.pad", "Pad:X", "Pinned altar: back to where it was pinned (controller)"),
             OutlinesPad = K("outlines.pad", "Pad:Y", "Pinned view: nearby altars' outlines on or off (controller)"),
@@ -171,7 +197,8 @@ public sealed partial class MoreFlameAltarsMod
     }
 
     /// <summary>The key listener (window thread, pad thread): while pinned, a left click places, a right click or Escape
-    /// cancels, and none of them reaches the game. Every press says which device the player uses.</summary>
+    /// cancels, and none of them reaches the game; in a placed altar's build area view each of them closes it. Every press
+    /// says which device the player uses.</summary>
     private bool OnPreviewKey(KeyPress p)
     {
         if (p.Down && !p.Owned && !p.Repeat) _pvPadLast = p.IsPad;
@@ -211,7 +238,7 @@ public sealed partial class MoreFlameAltarsMod
         {
             if (_pvLease is not { } lease || lease != c.Lease) return;
             _pvLease = null;
-            if (_pin is null) return;
+            if (_pin is null && _pvPlaced is null) return;
             _pvCamFailed = true;
             _pvCamWhy = CameraEndWords(c.EndReason);
         });
@@ -276,28 +303,45 @@ public sealed partial class MoreFlameAltarsMod
         if (keys.Toggle.TakePresses() > 0 && !SwitchShadowed(keys.Toggle, "Placement preview on or off", live))
             SetPreviewSetting("placementPreview", s => s.PlacementPreview, on => $"Placement preview {(on ? "on" : "off")} ({Key(keys.Toggle)})");
         var outlines = keys.Outlines.TakePresses() > 0 && !SwitchShadowed(keys.Outlines, "Nearby altars' outlines on or off", live);
-        if (outlines | (_pin is not null && keys.OutlinesPad.TakePresses() > 0))
+        if (outlines | ((_pin is not null || _pvPlaced is not null) && keys.OutlinesPad.TakePresses() > 0))
             SetPreviewSetting("previewOutlines", s => s.PreviewOutlines, on => $"Nearby altars' outlines {(on ? "on" : "off")} ({Key(keys.Outlines)})");
         var cfg = Cfg().Value;
 
         var holding = cfg.PlacementPreview ? Holding(now) : null;  // switched off: nothing of the player is read
         if (_pin is not null && (!cfg.PlacementPreview || holding == false))
             Unpin(cfg.PlacementPreview ? "You no longer hold a Flame Altar: the pin is gone." : null);
-        if (_pin is not null && _pvDead) Unpin(null);  // died while pinned: the game's own view, for the respawn
+        if (_pvPlaced is not null && (!cfg.PlacementPreview || holding == true)) ClosePlaced(null);  // an altar in hand: the preview's
+        if (_pvDead) { Unpin(null); ClosePlaced(null); }  // died while pinned: the game's own view, for the respawn
         var show = cfg.PlacementPreview && holding == true;
         _pvScreen = Ui.Screens.Available ? Ui.Screens.Current.Kind : ScreenKind.None;
-        keys.Pin.Enabled = keys.PinPad.Enabled = show && PreviewKeysLive();
+        // not holding one: the placed altar the crosshair is on, whose build area the pin key shows (0.5.6); in play only
+        var look = cfg.PlacementPreview && holding != true && _pvPlaced is null && !_pvDead && PreviewKeysLive() ? LookedAtAltar(now) : null;
+        keys.Pin.Enabled = keys.PinPad.Enabled = (show || look is not null || _pvPlaced is not null) && PreviewKeysLive();
         SetPinnedKeys();
         PlacingStep(now);
-        if (!show)
+        if (!show && look is null && _pvPlaced is null)
         {
             _pvFrame = null;
             _pvDraw?.Dispose();
             _pvDraw = null;
             while (_pvActs.TryDequeue(out _)) { }
+            keys.Pin.TakePresses();  // a press from before is not the next altar's
+            keys.PinPad.TakePresses();
             return;
         }
         _pvDraw ??= Events.On<RenderFrameEvent>(OnPreviewFrame);
+        if (!show)
+        {
+            if (keys.Pin.TakePresses() + keys.PinPad.TakePresses() > 0)
+            {
+                if (_pvPlaced is not null) ClosePlaced(null);
+                else if (look is not null) OpenPlaced(look, now);
+            }
+            if (_pvPlaced is not null) PlacedStep(now, dt);
+            SetPinnedKeys();
+            PublishPlaced(look);
+            return;
+        }
 
         WorldPosition? candidate = null;
         if (_pin is null && Crosshair.Available && Crosshair.TryGet(out var hit) && hit.IsHit && hit.Position is { } at) candidate = at;
@@ -318,12 +362,14 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>The pinned keys (and the clicks and Escape of the key listener) work only while pinned and in play.</summary>
     private void SetPinnedKeys()
     {
-        var on = _pin is not null && PreviewKeysLive();
+        var live = PreviewKeysLive();
+        bool pinned = _pin is not null && live, placed = _pvPlaced is not null && live;
         // a key held into the chat, a menu or the Flame Altars window never reports its release to its switched-off
         // binding: held keys need a new press
-        if (_pin is not null && !on) _pvArmed.Clear();
-        foreach (var b in _pvKeys!.Pinned) b.Enabled = on;
-        _pvPinnedNow = on;
+        if ((_pin is not null || _pvPlaced is not null) && !live) _pvArmed.Clear();
+        var keys = _pvKeys!;
+        foreach (var b in keys.Pinned) b.Enabled = pinned || (placed && keys.Placed.Contains(b));
+        _pvPinnedNow = pinned || placed;
     }
 
     /// <summary>The game's screen lets the pinned keys work: play (the HUD, a screen Kiln does not know, none known). Not the
@@ -352,7 +398,7 @@ public sealed partial class MoreFlameAltarsMod
                 try
                 {
                     _pvLocalHeld = PlayerStates.EquipmentOf(Client.LocalPlayer) is { } eq ? (eq.Held.Id == PreviewGeometry.FlameAltarItem ? 1 : 0) : -1;
-                    _pvDead = _pin is not null && PlayerStates.Is(Client.LocalPlayer, PlayerStateId.Dead);
+                    _pvDead = (_pin is not null || _pvPlaced is not null) && PlayerStates.Is(Client.LocalPlayer, PlayerStateId.Dead);
                 }
                 catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
                 {
@@ -409,6 +455,12 @@ public sealed partial class MoreFlameAltarsMod
     {
         if (_pin is null) return;
         _pin = null;
+        EndView(why);
+    }
+
+    /// <summary>The view from above ends (a pin, a placed altar's area): the game's own view, the keys rest.</summary>
+    private void EndView(string? why)
+    {
         _pvPinGen++;
         if (_pvLease is { } lease) EndCamera(lease);
         _pvLease = null;
@@ -423,6 +475,8 @@ public sealed partial class MoreFlameAltarsMod
     private void PreviewReset()
     {
         Unpin(null);
+        ClosePlaced(null);
+        _pvLookAltar = null;
         if (_pvKeys is { } keys) keys.Pin.Enabled = keys.PinPad.Enabled = false;
         _pvData = null;
         _pvFrame = null;
@@ -551,6 +605,144 @@ public sealed partial class MoreFlameAltarsMod
         CameraFollow(now);
     }
 
+    // ------------------------------------------------------------------------------------------- a placed altar's build area
+
+    /// <summary>The placed Flame Altar the crosshair is on, from the server's zones near it; null when none or not known.
+    /// The zones are asked as for the preview (every few seconds at most), and only while the crosshair is on a thing (a
+    /// placed object, a creature), not on the ground.</summary>
+    private PreviewZone? LookedAtAltar(long now)
+    {
+        if (!Crosshair.Available || !Crosshair.TryGet(out var hit) || !hit.IsHit || hit.Position is not { } at) return null;
+        if (hit.HasEntity) AskZones(now, at);
+        if (_pvData is not { } d || _pvNoServer) return null;
+        // a world this game hosts has the server's entity ids; a joined game's ids are its own, so there the position decides
+        var look = PreviewGeometry.AltarUnder(d.Zones, at, Client.IsHosting && hit.HasEntity ? hit.Entity.Value : 0);
+        if (look?.Altar != _pvLookAltar)
+        {
+            _pvLookAltar = look?.Altar;
+            _pvChanged = now;  // the hint fades in
+        }
+        return look;
+    }
+
+    private uint? _pvLookAltar;
+
+    private void OpenPlaced(PreviewZone z, long now)
+    {
+        var sizes = _pvData?.Msg.Sizes ?? FallbackSizes();
+        var view = new PinView(new WorldPosition(z.Box.CX, z.AltarAt.Y, z.Box.CZ), sizes);
+        if (TryVisual(out var snap)) view.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
+        if (z.Level > 1) view.Step(z.Level, absolute: true);  // fitted to its area now
+        _pvPlaced = new PvPlaced { Altar = z.Altar, Zone = z, View = view, Opened = now };
+        _pvPinGen++;
+        _pvCamFailed = false;
+        _pvCamWhy = null;
+        _pvCamBusy = false;
+        _pvCamRev = -1;
+        while (_pvActs.TryDequeue(out _)) { }
+        foreach (var b in _pvKeys!.Pinned) b.TakePresses();
+        _pvArmed.Clear();
+        _pvAxes = null;
+        _pvChanged = now;
+        _pvOffScreenSince = 0;
+        Log.Info($"More Flame Altars: the build area of the Flame Altar at {At(z.AltarAt)} from above (level {z.Level}, " +
+                 $"{Math.Max(z.Box.HX, z.Box.HZ) * 2:0} m)");
+    }
+
+    private void ClosePlaced(string? why)
+    {
+        if (_pvPlaced is null) return;
+        _pvPlaced = null;
+        EndView(why);
+    }
+
+    /// <summary>A placed altar's build area, open: its keys (nothing moves: the move keys pan as the arrows do), its zone from
+    /// the server's answers (an upgrade shows), the camera over it. The pin's rules end it: a game menu, death, an altar in
+    /// hand.</summary>
+    private void PlacedStep(long now, double dt)
+    {
+        var placed = _pvPlaced!;
+        var view = placed.View;
+        var keys = _pvKeys!;
+        if (!PinKept(_pvScreen))
+        {
+            if (_pvOffScreenSince == 0) _pvOffScreenSince = now;
+            else if (now - _pvOffScreenSince > 300) { ClosePlaced(null); return; }
+        }
+        else _pvOffScreenSince = 0;
+        var close = keys.CancelPad.TakePresses() > 0;
+        while (_pvActs.TryDequeue(out _)) close = true;  // a click or Escape, from the key listener
+        if (close) { ClosePlaced(null); return; }
+        var steps = keys.Farther.TakePresses() + keys.FartherPad.TakePresses() - keys.Closer.TakePresses() - keys.CloserPad.TakePresses();
+        if (steps != 0) view.Step(Math.Sign(steps) * Math.Min(Math.Abs(steps), PreviewGeometry.Levels));
+        var wheel = keys.ZoomIn.TakePresses() - keys.ZoomOut.TakePresses();
+        if (wheel != 0) view.Wheel(wheel);
+        foreach (var b in (KeyBinding[])[keys.Up, keys.Down, keys.Left, keys.Right, keys.UpPad, keys.DownPad, keys.LeftPad, keys.RightPad,
+                     keys.PanUp, keys.PanDown, keys.PanLeft, keys.PanRight])
+        {
+            if (b.TakePresses() > 0) _pvArmed.Add(b);
+            else if (!b.IsDown) _pvArmed.Remove(b);
+        }
+        bool Held(params KeyBinding[] any) => any.Any(b => b.IsDown && _pvArmed.Contains(b));
+        static float Axis(bool neg, bool pos) => (pos ? 1 : 0) - (neg ? 1 : 0);
+        var pan = new Vector2(Axis(Held(keys.Left, keys.LeftPad, keys.PanLeft), Held(keys.Right, keys.RightPad, keys.PanRight)),
+            Axis(Held(keys.Up, keys.UpPad, keys.PanUp), Held(keys.Down, keys.DownPad, keys.PanDown)));
+        var pad = PreviewKeysLive() && PadInput.Available ? PadInput.Read() : (PadState?)null;
+        if (pad is { Connected: true, RightStick: var stick } && stick != Vector2.Zero)
+            pan += new Vector2(stick.X, -stick.Y);  // the stick's y grows upwards, the screen's downwards
+        if (pan != Vector2.Zero)
+        {
+            var axes = _pvAxes;
+            var strength = Math.Min(1f, pan.Length());
+            var (dx, dz) = PreviewGeometry.ScreenToWorld(axes?.East ?? Vector2.Zero, axes?.North ?? Vector2.Zero, Vector2.Normalize(pan));
+            var speed = view.Height * 0.9;  // about a screen's half-height a second
+            view.Pan(dx * speed * dt * strength, dz * speed * dt * strength);
+        }
+        // the altar's zone as the server sends it now; an answer sent after the opening without it: the altar is gone
+        AskZones(now, placed.Zone.AltarAt);
+        if (_pvData is { } d && d.At > placed.Opened)
+        {
+            if (d.Zones.FirstOrDefault(z => z.Altar == placed.Altar) is { } zone) placed.Zone = zone;
+            else { ClosePlaced("That Flame Altar is gone."); return; }
+        }
+        CameraFollow(now);
+    }
+
+    /// <summary>The frame of a placed altar's build area, or of the hint that the crosshair is on one.</summary>
+    private void PublishPlaced(PreviewZone? look)
+    {
+        var keys = _pvKeys!;
+        var d = _pvData;
+        if (_pvPlaced is not { } placed)
+        {
+            var key = Key(_pvPadLast ? keys.PinPad : keys.Pin);
+            if (key.Length == 0) key = Key(_pvPadLast ? keys.Pin : keys.PinPad);
+            _pvFrame = look is null || key.Length == 0 ? null
+                : new PvFrame(false, false, look.AltarAt, [], 0, Neutral, $"{key} · See this altar's build area", "", "", Neutral, "", null,
+                    [], false, look.AltarAt, _pvChanged, Hint: true);
+            return;
+        }
+        var me = placed.Zone;
+        var view = placed.View;
+        var zones = d?.Zones ?? [];
+        var (levels, from) = PreviewGeometry.PlacedLevels(me, d?.Msg.Sizes ?? view.Sizes);
+        var name = d is not null && d.Names.TryGetValue(me.Base, out var n) ? n : "Flame Altar";
+        var merged = d?.Msg.MergedWorld ?? false;
+        var baseLine = d is null ? "" : PreviewGeometry.PlacedBase(me, zones, merged, k => PreviewGeometry.BaseName(k, d.Names, zones, me.AltarAt));
+        var near = d is null ? [] : zones.Where(z => z.Altar != me.Altar && PreviewGeometry.Horizontal(z.Box.Centre, me.AltarAt) < 400)
+            .OrderBy(z => PreviewGeometry.Horizontal(z.Box.Centre, me.AltarAt)).Take(16)
+            .Select(z => new PvNear(z.Box, z.AltarAt, NearLabel(z, d, me.AltarAt), !z.Abandoned && !me.Abandoned && (merged || z.Base == me.Base),
+                z.Abandoned)).ToArray();
+        var notice = _pvCamFailed ? $"The view from above is off here ({_pvCamWhy}); the build area shows in the normal view." : null;
+        _pvFrame = new PvFrame(true, _pvLease is not null && !_pvCamFailed, me.AltarAt, levels, view.ZoomLevel, me.Abandoned ? AbandonedTone : SeparateTone,
+            PreviewGeometry.PlacedHeadline(name, me), baseLine, "", Neutral, PlacedKeys(keys), notice, near, Cfg().Value.PreviewOutlines,
+            view.Origin, _pvChanged, FromLevel: from, Placed: true);
+    }
+
+    private string PlacedKeys(PvKeys k) => _pvPadLast
+        ? $"D-pad or right stick pan · {Key(k.CloserPad)}/{Key(k.FartherPad)} zoom · {Key(k.CancelPad)} close"
+        : $"{Key(k.Up)}{Key(k.Left)}{Key(k.Down)}{Key(k.Right)} or arrows pan · wheel zoom · Esc or {Key(k.Pin)} close";
+
     // ------------------------------------------------------------------------------------------- the inspection camera
 
     private static void EndCamera(CameraLease lease)
@@ -591,7 +783,7 @@ public sealed partial class MoreFlameAltarsMod
 
     private void CameraFollow(long now)
     {
-        var pin = _pin;
+        var pin = _pin ?? _pvPlaced?.View;
         if (pin is null || _pvCamFailed || _pvCamBusy) return;
         var first = _pvLease is null;
         if (!first && pin.CameraRevision == _pvCamRev && now - _pvCamAt < 90_000) return;
@@ -989,14 +1181,14 @@ public sealed partial class MoreFlameAltarsMod
         });
     }
 
-    /// <summary>The keys that work at this client tick besides the switches: the pin keys while the preview shows, and the
-    /// pinned altar's keys while one is pinned.</summary>
+    /// <summary>The keys that work at this client tick besides the switches: the pin keys while the preview shows (or the
+    /// crosshair is on a placed altar), and the pinned altar's keys while one is pinned (or a placed altar's area is open).</summary>
     private List<KeyChord> LiveChords(PvKeys k)
     {
         var live = new List<KeyChord>();
         if (k.Pin.Enabled) live.Add(k.Pin.Key);
         if (k.PinPad.Enabled) live.Add(k.PinPad.Key);
-        if (_pin is not null) live.AddRange(k.Pinned.Where(b => b.Enabled && b != k.OutlinesPad).Select(b => b.Key));
+        if (_pin is not null || _pvPlaced is not null) live.AddRange(k.Pinned.Where(b => b.Enabled && b != k.OutlinesPad).Select(b => b.Key));
         return live;
     }
 
@@ -1087,19 +1279,22 @@ public sealed partial class MoreFlameAltarsMod
                     e.Draw.Text(la.X, la.Y + 6 * s, n.Label, col, 14 * s, TextAlign.Center, TextStyle.Outline);
                 }
             }
-        // the new altar's area at each level: the first one bold, the upgrades lighter, the zoomed one labelled
-        for (var l = f.Levels.Length; l >= 1; l--)
+        // the altar's area at each level: the first one (a placed altar's: its level now) bold, the upgrades lighter, the
+        // zoomed one labelled
+        for (var l = f.Levels.Length; l >= f.FromLevel; l--)
         {
             var box = f.Levels[l - 1];
-            var first = l == 1;
+            var first = l == f.FromLevel;
             var col = first ? f.Tone : Alpha(f.Tone, l == f.ZoomLevel ? 0.85 : 0.45);
             var corners = PreviewGeometry.Footprint(box, y);
             Rect(corners, col, (first ? 3f : l == f.ZoomLevel ? 2f : 1.2f) * s, dashed: false);
+            var side = $"{Math.Max(box.HX, box.HZ) * 2:0} m";
             if ((first || l == f.ZoomLevel || f.ZoomLevel == 0) && P(corners[2], out var ne))
-                e.Draw.Text(ne.X - 4 * s, ne.Y + 4 * s, $"Level {l} · {Math.Max(box.HX, box.HZ) * 2:0} m", col, 13 * s, TextAlign.Right, TextStyle.Outline);
+                e.Draw.Text(ne.X - 4 * s, ne.Y + 4 * s, f.Levels.Length == 1 && f.Placed ? side : $"Level {l} · {side}", col, 13 * s,
+                    TextAlign.Right, TextStyle.Outline);
         }
-        // how far the altar may move, where it was pinned, and the altar itself
-        if (P(f.Origin, out var oc) && P(new WorldPosition(f.Origin.X + PreviewGeometry.MoveRadius, f.Origin.Y, f.Origin.Z), out var oe))
+        // how far the altar may move, where it was pinned (a placed altar moves not), and the altar itself
+        if (!f.Placed && P(f.Origin, out var oc) && P(new WorldPosition(f.Origin.X + PreviewGeometry.MoveRadius, f.Origin.Y, f.Origin.Z), out var oe))
         {
             var r = Vector2.Distance(oc, oe);
             e.Draw.Circle(oc.X, oc.Y, r, Alpha(Neutral, 0.35), 1.2f * s, 64);
@@ -1108,7 +1303,7 @@ public sealed partial class MoreFlameAltarsMod
         }
         if (P(f.Altar, out var pa))
         {
-            var pulse = (float)(1 + 0.18 * Math.Sin(t * 5));
+            var pulse = f.Placed ? 1f : (float)(1 + 0.18 * Math.Sin(t * 5));
             e.Draw.FillCircle(pa.X, pa.Y, 6 * s * pulse, Alpha(f.Tone, 0.9));
             e.Draw.Circle(pa.X, pa.Y, 11 * s * pulse, f.Tone, 2 * s, 32);
         }
@@ -1120,7 +1315,7 @@ public sealed partial class MoreFlameAltarsMod
     {
         var w = e.World;
         var s = e.Scale;
-        var first = f.Levels[0];
+        var first = f.Levels[f.FromLevel - 1];
         var y = f.Altar.Y;
         // which way east and north go on this screen, for the move and pan keys of a pin without the view from above
         if (f.Pinned && w.ToScreen(f.Altar, out var o) && w.ToScreen(new WorldPosition(f.Altar.X + 1, y, f.Altar.Z), out var ox) &&
@@ -1129,7 +1324,7 @@ public sealed partial class MoreFlameAltarsMod
         Span<(float A, float B)> dash = stackalloc (float, float)[25];
         w.Box(new WorldPosition(first.MinX, first.MinY, first.MinZ), new WorldPosition(first.MaxX, first.MaxY, first.MaxZ), f.Tone, 2.4f * s);
         if (f.Pinned)
-            for (var l = 2; l <= f.Levels.Length; l++)
+            for (var l = f.FromLevel + 1; l <= f.Levels.Length; l++)
             {
                 var c = PreviewGeometry.Footprint(f.Levels[l - 1], y);
                 for (var i = 0; i < 4; i++) w.Line(c[i], c[(i + 1) % 4], Alpha(f.Tone, 0.45), 1.2f * s);
@@ -1148,7 +1343,7 @@ public sealed partial class MoreFlameAltarsMod
                 }
                 w.Label(new WorldPosition(n.AltarAt.X, n.AltarAt.Y + 3, n.AltarAt.Z), n.Label, col, 14 * s);
             }
-        if (f.Pinned)
+        if (f.Pinned && !f.Placed)
         {
             w.Circle(f.Origin, PreviewGeometry.MoveRadius, Alpha(Neutral, 0.35), 1.2f * s);
             w.Marker(f.Altar, f.Tone, 12 * s * (float)(1 + 0.15 * Math.Sin(t * 5)), MarkerShape.Diamond);
@@ -1165,11 +1360,12 @@ public sealed partial class MoreFlameAltarsMod
         var d = e.Draw;
         var s = e.Scale;
         var fade = Math.Clamp((Environment.TickCount64 - f.Changed) / 250.0, 0.35, 1);  // a new verdict fades in
-        var lines = new List<(string Text, Color Color, float Size)> { (f.Headline, f.Tone, 21 * s) };
+        // the hint at a placed altar is one short line; the preview and the views from above say more
+        var lines = new List<(string Text, Color Color, float Size)> { (f.Headline, f.Hint ? Alpha(Neutral, 0.95) : f.Tone, (f.Hint ? 16 : 21) * s) };
         if (f.Upgrade.Length > 0) lines.Add((f.Upgrade, Alpha(Neutral, 0.9), 15 * s));
         if (f.Probe.Length > 0) lines.Add((f.Probe, f.ProbeTone, 15 * s));
         if (f.Notice is { Length: > 0 } notice) lines.Add((notice, Alpha(EdgeTone, 0.95), 14 * s));
-        lines.Add((f.Keys, Alpha(Neutral, 0.7), 13 * s));
+        if (f.Keys.Length > 0) lines.Add((f.Keys, Alpha(Neutral, 0.7), 13 * s));
         var width = lines.Max(l => d.MeasureText(l.Text, l.Size).Width) + 36 * s;
         var height = lines.Sum(l => l.Size * 1.35f) + 20 * s;
         var x0 = e.Width / 2 - width / 2;

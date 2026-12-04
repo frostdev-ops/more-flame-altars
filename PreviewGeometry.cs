@@ -180,6 +180,11 @@ internal static class PreviewGeometry
     /// <summary>Within this many metres (horizontally) of the pin, the character's own aim is on the pin.</summary>
     internal const double AimNearMetres = 2.5;
 
+    /// <summary>A crosshair hit within this many metres (horizontally) of a placed altar's position is on that altar (its
+    /// pedestal and flame are about 3 m across), from <see cref="AltarPickBelow"/> below its foot to
+    /// <see cref="AltarPickAbove"/> above it.</summary>
+    internal const double AltarPickMetres = 2.5, AltarPickBelow = 1, AltarPickAbove = 5;
+
     /// <summary>How far the pinned altar may be moved from where it was pinned.</summary>
     internal const double MoveRadius = 16;
 
@@ -558,6 +563,51 @@ internal static class PreviewGeometry
         if (v.Kind == MergeKind.Separate && v.Nearest >= 0 && double.IsFinite(v.NearestGap))
             return $"Nearest: {name(v.Nearest)}, {v.NearestGap:0} m away; no upgrade reaches it";
         return "";
+    }
+
+    // ------------------------------------------------------------------------------------------- a placed altar's area
+
+    /// <summary>The placed altar the crosshair is on: the zone whose altar is <paramref name="entity"/> (a world this game
+    /// hosts, where its entity ids are the server's; 0 elsewhere), else the nearest altar whose position is within
+    /// <see cref="AltarPickMetres"/> of <paramref name="hit"/>. Null when none.</summary>
+    internal static PreviewZone? AltarUnder(IReadOnlyList<PreviewZone> zones, WorldPosition hit, uint entity)
+    {
+        if (entity != 0 && zones.FirstOrDefault(z => z.Altar == entity) is { } exact) return exact;
+        return zones.Where(z => Horizontal(z.AltarAt, hit) <= AltarPickMetres && hit.Y >= z.AltarAt.Y - AltarPickBelow &&
+                                hit.Y <= z.AltarAt.Y + AltarPickAbove)
+            .MinBy(z => Horizontal(z.AltarAt, hit));
+    }
+
+    /// <summary>A placed altar's areas to draw: its area now (the server's box) and the larger ones of its next levels around
+    /// the same centre, as level 1 to 5 boxes, and the first one to draw (its level now). An area of no known level is
+    /// drawn alone.</summary>
+    internal static (ZoneBox[] Levels, int From) PlacedLevels(PreviewZone altar, IReadOnlyList<Vector3> sizes)
+    {
+        if (altar.Level is < 1 or > Levels || sizes.Count < Levels) return ([altar.Box], 1);
+        var boxes = new ZoneBox[Levels];
+        for (var level = 1; level <= Levels; level++)
+            boxes[level - 1] = level == altar.Level ? altar.Box : ZoneBox.Around(altar.Box.Centre, sizes[level - 1]);
+        return (boxes, altar.Level);
+    }
+
+    /// <summary>The first line of a placed altar's view: its name, level and area, e.g. "LakeShire · level 3 · 120 m build
+    /// area".</summary>
+    internal static string PlacedHeadline(string name, PreviewZone altar)
+    {
+        var side = Math.Max(altar.Box.HX, altar.Box.HZ) * 2;
+        return $"{name} · {(altar.Level > 0 ? $"level {altar.Level} · " : "")}{side:0} m build area{(altar.Abandoned ? " · abandoned" : "")}";
+    }
+
+    /// <summary>The second line: the altar's base, how many more altars are in it (drawn amber), or the nearest other base.</summary>
+    internal static string PlacedBase(PreviewZone altar, IReadOnlyList<PreviewZone> zones, bool mergedWorld, Func<int, string> name)
+    {
+        if (altar.Abandoned) return "Abandoned: it is part of no base";
+        if (mergedWorld) return "Part of the merged base (mergeBases: every altar is one base)";
+        var more = zones.Count(z => z.Altar != altar.Altar && z.Base == altar.Base && !z.Abandoned);
+        if (more > 0) return $"One base with {more} more {(more == 1 ? "altar" : "altars")} (amber)";
+        var nearest = zones.Where(z => z.Base != altar.Base && !z.Abandoned).Select(z => (z.Base, Gap: Math.Max(0, altar.Box.Gap(z.Box))))
+            .OrderBy(t => t.Gap).FirstOrDefault((Base: -1, Gap: double.NaN));
+        return nearest.Base < 0 ? "A base of its own" : $"A base of its own · nearest other base: {name(nearest.Base)}, {nearest.Gap:0} m away";
     }
 
     private static string List(IEnumerable<string> items)

@@ -61,7 +61,8 @@ public sealed class Settings
 
     [Comment("Your game only. While you hold a Flame Altar to place, shows its build area where you aim, the build areas of " +
              "the altars near it, and whether it would be a separate base or merge with one (also after an upgrade). F5 " +
-             "pins it and looks from above. Ctrl+F5 switches it (keys: Kiln menu > Keys).")]
+             "pins it and looks from above. Looking at a Flame Altar that stands, F5 shows its build area from above. " +
+             "Ctrl+F5 switches both (keys: Kiln menu > Keys).")]
     public bool PlacementPreview { get; set; } = true;
 
     [Comment("Your game only. The placement preview draws the outlines and names of the Flame Altars near it. Shift+F5 " +
