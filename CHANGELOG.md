@@ -3,8 +3,8 @@
 ## 0.5.6
 
 - See any placed Flame Altar's build area from above. Look at an altar that already stands and press F5 (controller:
-  the right stick). You see its build area now, the bigger areas of its next levels, and the altars around it with
-  their names, the ones in the same base in amber. Move the view with WASD or the arrow keys, zoom with the wheel,
+  press the right stick). Outside combat, you see its build area now, the bigger areas of its next levels, and the
+  altars around it with their names, the ones in the same base in amber. Move the view with WASD or the arrow keys, zoom with the wheel,
   and press F5 or Esc to go back. No more carrying a spare altar just to check an area. Thanks to HadToRegister for
   the idea.
 - The Kiln Launcher can now tell you when a new version of More Flame Altars is out, and links to its Nexus page.

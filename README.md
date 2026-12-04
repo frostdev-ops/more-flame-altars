@@ -158,16 +158,20 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   character while pinned: the distance is then asked as often as for a moving altar. The pin ends by itself when
   you put the altar away, open a game menu, die or end up far from it; in the text chat it stays, and the keys are the
   chat's while you type.
-- **A placed altar's build area (since 0.5.6):** look at a Flame Altar that already stands (no altar in your hand) and
+- **A placed altar's build area (since 0.5.6):** look at a nearby Flame Altar outside combat (no altar in your hand) and
   a short hint says `F5 · See this altar's build area`. `F5` (controller: the right stick pressed) moves the view
   straight above it, as for a pinned altar: its build area now, bold, with its level and size; the larger areas of its
   next levels, lighter; and the altars near it as dashed outlines with their names, amber when they are in the same
-  base, blue for other bases, grey when abandoned. The hint names the altar (the name a player gave it, else "Flame
+  base, blue for other bases, grey when abandoned. The hint names its base (a name from one of its altars, else "Flame
   Altar") and says how many more altars share its base, or how far the nearest other base is. Pan with `W` `A` `S` `D`
   or the arrow keys (controller: d-pad or right stick), zoom with the wheel or `PageUp` / `PageDown` (`LB` / `RB`);
   `F5`, `Esc`, a click or `B` go back. Nothing in the world changes. It ends by itself as a pin does (a game menu,
-  death, a Flame Altar in hand) and when the altar is removed. It follows the preview's switch (`Ctrl+F5`) and
-  outlines (`Shift+F5`), and needs More Flame Altars 0.5.0 or later on the server, whose zones it shows. The idea is
+  death, combat, a Flame Altar in hand) and when the altar is removed or its updates stop for 10 seconds
+  (for example, after you travel far away). Right-stick click is also the game's lock-on button; change this key in
+  Kiln menu > Keys > More Flame Altars if you prefer. It follows the preview's switch (`Ctrl+F5`) and
+  outlines (`Shift+F5`), and uses the existing preview messages from More Flame Altars 0.5.0 or later on the server.
+  Use matching versions: Kiln normally checks the mod files when joining. If a server allows different versions,
+  0.5.0–0.5.5 can supply the areas; an older server supplies none, so there is no inspection hint. The idea is
   HadToRegister's: he carried a spare altar only to see an area.
 - **Placing:** `Space`, a left click or `A` places the altar at the pinned spot through the game's own building input,
   so the game's placement checks apply as for your own click (an altar inside or next to another altar's area is
@@ -357,17 +361,23 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.6, offline (`tests/Offline`, 4411 checks): which placed altar the crosshair is on (the server's id in a world you
-host, else within 2.5 m of the altar and from a metre below its foot to 5 m above it, the nearer of two), the areas
+0.5.6, offline (`tests/Offline`, 4489 checks): which placed altar the crosshair is on (the server's id in a world you
+host, with a matching nearest hit surface; a joined game uses an entity hit within 2.5 m of the altar and from
+a metre below its foot to 5 m above it, the nearer of two unless tied; never a terrain hit, stale ray or ray past 31 m), the areas
 drawn (its area now as the server sends it, its next levels' around the same centre, an area of no known level alone),
-the hint's words, and the generated manifest's `updates` (GitHub releases of frostdev-ops/more-flame-altars, the zip
+the hint's words, combat/menu gating, stale-data and removed-altar closure with input released, unknown-player
+request refusal, and the generated manifest's `updates` (GitHub releases of frostdev-ops/more-flame-altars, the zip
 `more-flame-altars-<version>.zip`) and `url` (the Nexus page). On a lab server (Kiln 0.2.0-dev.32.16, dedicated
 server 26430253) with a bot player: `tests/LabTest`'s `Placed_altars_near_a_player` placed three altars near the bot
 (two in one base, one apart); a lab peer standing in for the bot's game asked the zones on the preview's channel as the
 mod's game does, and the answer, read with the mod's own code (`tests/Offline --lab-zones`), picked the altar under a
 hit on its pedestal, drew its five levels from its own, coloured the altar of its base amber and the other blue, said
 "One base with 1 more altar", picked nothing 3 m away, got no answer 400 m from the bot, and lost the removed altar's
-zone. Kiln 0.2.0-dev.32.16 loaded the manifest with no warning and `kiln lint` found nothing. Not checked, a real game
+zone. The review rerun passed 12 checks, including a burst of 20 zone requests (3 answers), refusal after the bot
+travelled away, and the inspection gate using the build's named states (idle and each blocked state tested on managed
+copies of the bot snapshot, without changing the game). MFA's seven symbols and one constant resolved against all
+seven supported game builds, including server 27094742 and client 27093864; the new feature adds no raw game symbols.
+Kiln 0.2.0-dev.32.16 loaded the manifest with no warning and `kiln lint` found nothing. Not checked, a real game
 only: the hint and the view from above themselves (the drawing, the camera, the keys and the clicks).
 
 0.5.5 passed 4,381 offline regression checks. These include the generated manifest's version and Kiln dependency,
