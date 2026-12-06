@@ -43,6 +43,11 @@ public sealed partial class MoreFlameAltarsMod
     internal const long OpenAskMs = 10_000;
 
     private KeyBinding? _windowKey;
+    private KeyChord _windowKeySaid;   // the window key kiln.log last named (client tick)
+    private long _windowKeyNoteAt;     // the last refused press kiln.log told of (any thread)
+
+    /// <summary>A press of the window key or the pin key that opens nothing is told in kiln.log at most this often per key.</summary>
+    internal const long KeyNoteMs = 2000;
 
     private void OpenWindow()
     {
@@ -53,15 +58,22 @@ public sealed partial class MoreFlameAltarsMod
 
     /// <summary>A player's game: the window without the chat (single-player has none). A key, rebindable in the Kiln menu's
     /// Keys page (no key by default), and an entry in the game's pause menu (Kiln lists it under Kiln menu > Mods > Menu
-    /// entries when the pause menu has no room for it). Each failure leaves /altars as it was.</summary>
+    /// entries when the pause menu has no room for it). Each failure leaves /altars as it was.
+    /// Since 0.5.8 the key's binding stays switched on: Kiln drops a press of a switched-off binding before the mod sees it,
+    /// so a key that stayed off said nothing anywhere (HadToRegister, 12-04: L, Alt+5 and PrtSc did nothing, and kiln.log had
+    /// no line). The screen now decides only whether the key is kept from the game (<see cref="KeyBinding.Consume"/>: in
+    /// play), and a press that opens nothing says why in kiln.log.</summary>
     private void StartWindowAccess()
     {
         try
         {
             _windowKey = KeyBindings.Register(WindowKeyId, WindowKeyDefault, OnWindowKey,
                 "Flame Altars window: open it, as /altars does (again: close it)", PreviewCategory);
-            _windowKey.Enabled = WindowKeyLive(ScreenNow());
+            SetWindowKeyLive(ScreenNow());
             Ui.Screens.Changed += OnScreenForWindowKey;
+            Client.Tick += OnWindowKeyTick;
+            _windowKeySaid = _windowKey.Key;
+            Log.Info($"More Flame Altars: the Flame Altars window key is {KeyWords(_windowKey.Key)} (Kiln menu > Keys > More Flame Altars)");
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -69,7 +81,7 @@ public sealed partial class MoreFlameAltarsMod
         }
         try
         {
-            if (Ui.Menus.Add(MenuLocation.PauseMenu, "Flame Altars", AskWindow) is null)
+            if (Ui.Menus.Add(MenuLocation.PauseMenu, "Flame Altars", OnPauseMenuEntry) is null)
                 Log.Info("More Flame Altars: the game's pause menu takes no entries on this build; /altars or the window key opens the window");
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -84,38 +96,113 @@ public sealed partial class MoreFlameAltarsMod
     /// pinned keys do: not in the text chat, whose keys are the player's typing, nor in a menu.</summary>
     internal static bool WindowKeyLive(ScreenKind screen) => PinKeysLive(screen);
 
-    /// <summary>The game's UI thread: the key is off while the chat or a menu is up, so it stays theirs.</summary>
-    private void OnScreenForWindowKey(GameScreen before, GameScreen now)
+    /// <summary>The game's UI thread: while the chat or a menu is up the key is left to them (not kept from the game).</summary>
+    private void OnScreenForWindowKey(GameScreen before, GameScreen now) => SetWindowKeyLive(now.Kind);
+
+    /// <summary>The key stays on; in play it is kept from the game, elsewhere the game gets it as if the key were unbound.</summary>
+    private void SetWindowKeyLive(ScreenKind screen)
     {
-        if (_windowKey is { } key) key.Enabled = WindowKeyLive(now.Kind);
+        if (_windowKey is not { } key) return;
+        key.Enabled = true;
+        key.Consume = WindowKeyLive(screen);
     }
 
-    /// <summary>The window key (the game's main thread): opens the window as /altars does; again, closes it.</summary>
+    /// <summary>The client tick: the screen again (a missed screen change cannot leave the key wrong for longer than a
+    /// tick), the key's name in kiln.log when the player gives it another one (support reports have no keys file), and an
+    /// ask for the window that the server never answered.</summary>
+    private void OnWindowKeyTick(in TickInfo tick)
+    {
+        if (_windowKey is not { } key) return;
+        SetWindowKeyLive(ScreenNow());
+        if (key.Key != _windowKeySaid)
+        {
+            _windowKeySaid = key.Key;
+            Log.Info($"More Flame Altars: the Flame Altars window key is now {KeyWords(key.Key)}");
+        }
+        long asked;
+        lock (_uiLock)
+        {
+            asked = _openAskedAt;
+            if (asked == 0 || Environment.TickCount64 - asked < OpenAskMs) return;
+            _openAskedAt = 0;
+        }
+        Log.Warn($"More Flame Altars: the Flame Altars window was asked for (window key or pause menu), but no answer came from " +
+                 $"the server within {OpenAskMs / 1000} s, so it did not open");
+    }
+
+    /// <summary>The window key (the game's window thread): opens the window as /altars does; again, closes it. A press
+    /// that opens nothing says why in kiln.log.</summary>
     private void OnWindowKey()
     {
-        if (!WindowKeyLive(ScreenNow())) return;  // the chat or a menu came up before the key was switched off
-        if (_window is { Open: true } w)
+        var why = WindowKeyRefusal(ScreenNow(), Client.InGame, !Client.LocalPlayer.IsNone);
+        if (why is null && _windowKey is { Consume: false })
+            why = "the screen had just changed and the game had the key; press it again";  // set again within a tick
+        if (why is null && _window is { Open: true } w)
         {
             w.Hide();
             return;
         }
-        AskWindow();
+        why ??= AskWindow();
+        if (why is null) Log.Info($"More Flame Altars: the window key ({KeyWords(_windowKey?.Key ?? KeyChord.None)}) asked the server for the Flame Altars window");
+        else if (KeyNoteDue(ref _windowKeyNoteAt, Environment.TickCount64))
+            Log.Info($"More Flame Altars: the window key ({KeyWords(_windowKey?.Key ?? KeyChord.None)}) was pressed, but the Flame Altars window did not open: {why}");
+    }
+
+    /// <summary>The pause menu's entry.</summary>
+    private void OnPauseMenuEntry()
+    {
+        if (AskWindow() is { } why) Log.Info($"More Flame Altars: the pause menu's Flame Altars entry opened nothing: {why}");
+    }
+
+    /// <summary>Why the window key opens nothing now (in words for kiln.log), or null: it asks for the window.</summary>
+    internal static string? WindowKeyRefusal(ScreenKind screen, bool inGame, bool hasPlayer) =>
+        !inGame ? "no world is running"
+        : !hasPlayer ? "your character is not in the world yet"
+        : !WindowKeyLive(screen) ? $"the game shows {ScreenWords(screen)}, and the key opens the window only in play"
+        : null;
+
+    /// <summary>A game screen in words for kiln.log.</summary>
+    internal static string ScreenWords(ScreenKind screen) => screen switch
+    {
+        ScreenKind.InGame => "play",
+        ScreenKind.Chat => "the text chat",
+        ScreenKind.PauseMenu => "the pause menu",
+        ScreenKind.MainMenu => "the main menu",
+        ScreenKind.None => "an unknown screen",
+        ScreenKind.Other => "a screen Kiln does not name",
+        _ => $"a menu ({screen})",
+    };
+
+    /// <summary>A key as kiln.log names it ("L", "Alt+5", "Pad:RS"; "no key" when unbound).</summary>
+    internal static string KeyWords(KeyChord key) => key.IsNone ? "no key" : key.ToString();
+
+    /// <summary>Whether a refused press may go to kiln.log now (at most one in <see cref="KeyNoteMs"/>); any thread.</summary>
+    internal static bool KeyNoteDue(ref long last, long now)
+    {
+        var before = Volatile.Read(ref last);
+        if (before != 0 && now - before is >= 0 and < KeyNoteMs) return false;
+        return Interlocked.CompareExchange(ref last, now, before) == before;
     }
 
     /// <summary>The window key and the pause menu's entry: ask the server for the window, the same answer /altars gets
     /// (on a world this game hosts, its own server part answers). A 0.5.0 server answers this ask as a plain Refresh:
-    /// the window opens here when that state comes (<see cref="TakeOpenAsk"/>).</summary>
-    private void AskWindow()
+    /// the window opens here when that state comes (<see cref="TakeOpenAsk"/>). Null when it asked (or the window is open
+    /// already), else why not.</summary>
+    private string? AskWindow()
     {
-        if (_window is null || _window.Open || !Client.InGame || Client.LocalPlayer.IsNone) return;
+        if (_window is null) return "the window could not be made in this start";
+        if (_window.Open) return null;
+        if (!Client.InGame) return "no world is running";
+        if (Client.LocalPlayer.IsNone) return "your character is not in the world yet";
         lock (_uiLock)
         {
             _openAskedAt = Environment.TickCount64;
             _openAskedSession = Client.ClientWorldSession;
         }
-        if (Send(AltarsAction.Refresh, level: AltarsRequest.OpenWindow)) return;
+        if (Send(AltarsAction.Refresh, level: AltarsRequest.OpenWindow)) return null;
         lock (_uiLock) _openAskedAt = 0;
         Hud.Toast("The Flame Altars window needs More Flame Altars on the server too.", ToastKind.Warning);
+        return "the server did not take the ask (it needs More Flame Altars too)";
     }
 
     /// <summary>Whether this state answers this game's own ask for the window; the ask is used up by the first state after it.</summary>
