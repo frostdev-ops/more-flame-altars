@@ -395,7 +395,7 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.8, offline (`tests/Offline`, 4741 checks): the window key and pin keys stay switched on in the mod, but leave the
+0.5.8, offline (`tests/Offline`, 4764 checks): the window key and pin keys stay switched on in the mod, but leave the
 game its input in the same situations as before. Checks cover the screen rules, a missed screen change, and a chat
 screen opening while the mod is updating the window key. They also check the reasons for refusing a press: the
 preview is off, a menu or the Flame Altars window is open, your character is busy or cannot be read, or the crosshair
@@ -404,7 +404,11 @@ controller notices have separate 2-second limits, and that changing a key change
 expire after 10 seconds without repeated presses restarting the wait; on-time replies open the window, late replies
 do not, and `/altars` can still open it. These are checks without a running game, not proof that Kiln delivers every
 press. **Not seen in a real game:** which check stopped HadToRegister's `F5` in Fort Kelvin, and whether his window
-key now opens the window. No in-game check was run for 0.5.8.
+key now opens the window. No in-game check was run for 0.5.8. The `.kiln`: it holds exactly `kiln.mod.json` at its
+root, `MoreFlameAltars.dll` and `.pdb`, `mod-icon.png`, `sigdb/client.json` and `sigdb/server.json` (no `eml/`), its
+manifest keeps `"boot": true`, its DLL is the checked build's, and the release zip holds only it. That Kiln runs a boot
+mod's `OnBoot` and resource patches from a `.kiln` as from a folder was read in Kiln 0.2.0-dev.32.24's source and
+tests, not seen in a game yet.
 
 0.5.7, offline (`tests/Offline`, 4583 checks): the pinned altar's default height (half a metre under the
 ground, the game's own pivot) and facing (one of the four directions, never a diagonal, the exact quarter turns handed
