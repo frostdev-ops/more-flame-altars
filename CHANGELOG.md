@@ -2,14 +2,16 @@
 
 ## 0.5.8
 
-- Fixed: the Flame Altars window key could do nothing at all. If you gave it a key in Kiln menu > Keys and pressing it
-  in play did not open the window, it should now. `/altars` and the pause menu's **Flame Altars** entry worked before
-  and still do.
-- Pressing `F5` (or your pin key) while looking at a placed altar could do nothing, without any message. When it
-  still does nothing, Kiln's log (`kiln/logs/kiln.log`) now says why, for example that you were in combat, or that the
-  crosshair was on something next to the altar rather than the altar itself. The same goes for the window key. Please
-  send that log with your report.
+- The Flame Altars window key and pin keys (`F5` / right-stick click, unless you changed them) are no longer silently
+  switched off by the mod. When a press reaches the mod but cannot open the window or pin an altar, Kiln's log
+  (`kiln/logs/kiln.log`) says why: for example, the preview is off, you are in combat, or there is no ground point to pin.
+  Repeated notices are limited to one per key every 2 seconds. Please send that log with your report.
+- The keys still leave the game its input in chat and menus. `/altars` and the pause menu's **Flame Altars** entry
+  still open the same window. An unanswered request for the window expires after 10 seconds; pressing again while
+  waiting does not extend that wait, and a late reply does not open it unexpectedly.
 - The log also names the window key and the pin keys you have set, at the start and when you change them.
+- The reported keys doing nothing have not been checked in a real game yet; this change adds the reasons needed to
+  investigate them, rather than claiming their cause is fixed.
 - Thanks to HadToRegister for both reports.
 - Still needs Kiln 0.2.0-dev.32.14 or later. Put 0.5.8 on the server and every player.
 

@@ -358,7 +358,8 @@ world's Flame level. The window also has the `beyondSixteen` and `mergeBases` sw
 - **A key:** Kiln menu > **Keys** > More Flame Altars > "Flame Altars window". It has no key by default (the letters the
   game leaves free are other mods' keys, and a Kiln key is taken from the game and from them), so pick one there. It
   works in play, not while the chat or a game menu is up; pressed again, it closes the window. Since 0.5.8, when a
-  press opens nothing, `kiln.log` says why.
+  press reaches the mod but opens nothing, `kiln.log` says why (at most once every 2 seconds for that key). Kiln itself
+  still keeps typing in a text field and keys used by its own menu from reaching mods.
 
 Both ask the server exactly as `/altars` does: everyone sees the window, and only players with
 `more-flame-altars.manage` can change anything (in your own single-player or hosted world, that is you). On a server
@@ -382,16 +383,16 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.8, offline (`tests/Offline`, 4723 checks): the window key and the pin keys stay switched on in Kiln, so every press
-reaches the mod; they are kept from the game only where they work (the window key in play, the pin keys while an altar
-can be pinned or a placed altar's area opened), as before, and the client tick puts the window key right even when no
-screen change came. Each gate a refused press can stop at has its words in `kiln.log`, in the order the tick checks
-them: the preview switched off, the screen, the Flame Altars window, each of the seven character states that is on or
-unknown (also when a host's own server part read them), and why the crosshair is on no altar (no reading, an old
-reading, terrain, beyond 31 m, no areas from the server, an altar too far aside or too far up or down, two altars as
-near, or, in a world you host, another object beside the altar, with both ids). An ask for the window that the server
-never answers is given up after 10 s, with a line. **Not seen in a real game:** which gate stopped HadToRegister's
-`F5` in Fort Kelvin, and whether his window key now opens the window. No in-game check was run for 0.5.8.
+0.5.8, offline (`tests/Offline`, 4741 checks): the window key and pin keys stay switched on in the mod, but leave the
+game its input in the same situations as before. Checks cover the screen rules, a missed screen change, and a chat
+screen opening while the mod is updating the window key. They also check the reasons for refusing a press: the
+preview is off, a menu or the Flame Altars window is open, your character is busy or cannot be read, or the crosshair
+has no suitable target. Simulated presses check that a missing world or ground point is logged, that keyboard and
+controller notices have separate 2-second limits, and that changing a key changes its logged name. Window requests
+expire after 10 seconds without repeated presses restarting the wait; on-time replies open the window, late replies
+do not, and `/altars` can still open it. These are checks without a running game, not proof that Kiln delivers every
+press. **Not seen in a real game:** which check stopped HadToRegister's `F5` in Fort Kelvin, and whether his window
+key now opens the window. No in-game check was run for 0.5.8.
 
 0.5.7, offline (`tests/Offline`, 4583 checks): the pinned altar's default height (half a metre under the
 ground, the game's own pivot) and facing (one of the four directions, never a diagonal, the exact quarter turns handed
@@ -639,10 +640,10 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
-- **0.5.8**: the Flame Altars window key works again for players whose key did nothing, and when the window key or
-  `F5` at a placed altar opens nothing, `kiln.log` says why (in combat, not in play, the crosshair on something beside
-  the altar, and so on). The log also names the keys you set. Thanks to HadToRegister for the reports. See
-  [CHANGELOG](CHANGELOG.md).
+- **0.5.8**: the window key and pin keys are no longer silently switched off by the mod. When a press reaches the mod
+  but cannot act, `kiln.log` says why, without repeating more than once per key every 2 seconds. The log also names the
+  keys you set, and unanswered window requests expire after 10 seconds. The reported problems still need a real-game
+  check. Thanks to HadToRegister for the reports. See [CHANGELOG](CHANGELOG.md).
 - **0.5.7**: an altar placed from the pin goes half a metre into the ground and faces north, east, south or west, as
   one placed by hand does (before, it stood on top of the ground and could be turned 45 degrees, with a diamond-shaped
   build area). While pinned, `R` / `F` set its height and `Q` / `E` turn it (controller: `LS`, then the d-pad), shown
