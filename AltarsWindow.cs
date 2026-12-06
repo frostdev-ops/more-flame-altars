@@ -43,6 +43,7 @@ public sealed partial class MoreFlameAltarsMod
     internal const long OpenAskMs = 10_000;
 
     private KeyBinding? _windowKey;
+    private readonly object _windowKeyLock = new();  // serialize a tick's screen read+write with UI screen changes
     private KeyChord _windowKeySaid;   // the window key kiln.log last named (client tick)
     private long _windowKeyNoteAt;     // the last press kiln.log told of (any thread)
 
@@ -97,7 +98,10 @@ public sealed partial class MoreFlameAltarsMod
     internal static bool WindowKeyLive(ScreenKind screen) => PinKeysLive(screen);
 
     /// <summary>The game's UI thread: while the chat or a menu is up the key is left to them (not kept from the game).</summary>
-    private void OnScreenForWindowKey(GameScreen before, GameScreen now) => SetWindowKeyLive(now.Kind);
+    private void OnScreenForWindowKey(GameScreen before, GameScreen now)
+    {
+        lock (_windowKeyLock) SetWindowKeyLive(now.Kind);
+    }
 
     /// <summary>The key stays on; in play it is kept from the game, elsewhere the game gets it as if the key were unbound.</summary>
     private void SetWindowKeyLive(ScreenKind screen)
@@ -113,7 +117,7 @@ public sealed partial class MoreFlameAltarsMod
     private void OnWindowKeyTick(in TickInfo tick)
     {
         if (_windowKey is not { } key) return;
-        SetWindowKeyLive(ScreenNow());
+        lock (_windowKeyLock) SetWindowKeyLive(ScreenNow());
         if (key.Key != _windowKeySaid)
         {
             _windowKeySaid = key.Key;
