@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Drive the real registration, key callbacks, client step and server-state handling with no game or native library.
+using System.Collections;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -102,6 +103,48 @@ internal static class KeyReviewChecks
             Call("NotePinRefusals", 1, 0, later + MoreFlameAltarsMod.KeyNoteMs, (Func<string>)(() => "still unavailable"));
             Check(log.ToString().Contains("pin key (F6)") && !pin.Consume,
                 "rebinding changes the logged key without making a resting key consume it");
+
+            // A real AskWindow queues the request the host's OnRequest will receive. Replay its server response
+            // after expiry, including the Open bit OnRequest derives from that exact request.
+            var window = (UiWindow)Activator.CreateInstance(typeof(UiWindow), hidden, null,
+                ["key-review", (Action<UiDraw>)(_ => { }), new UiWindowOptions { StartOpen = false }, null], null)!;
+            Set("_window", window);
+            Call("StartWindowAccess");
+            Call("AskWindow");
+            var pending = (IEnumerable)typeof(ModContext).GetField("Pending", hidden)!.GetValue(context)!;
+            var queued = pending.Cast<Action>().Last().Target!;
+            var request = queued.GetType().GetFields(hidden | BindingFlags.Public).Select(f => f.GetValue(queued)).OfType<AltarsRequest>().Single();
+            Check(!request.OpensWindow, "a key ask leaves opening to the client's expiring pending ask, not the server's unconditional Open bit");
+            var asked = Environment.TickCount64 - 5000;
+            Set("_openAskedAt", asked);
+            var queuedBefore = pending.Cast<Action>().Count();
+            Call("AskWindow");
+            Check(Get<long>("_openAskedAt") == asked, "a repeated ask does not restart the 10 s timeout");
+            Check(pending.Cast<Action>().Count() == queuedBefore, "a repeated ask does not send a duplicate request");
+            Set("_openAskedAt", Environment.TickCount64 - MoreFlameAltarsMod.OpenAskMs - 1);
+            Call("OnWindowKeyTick", default(TickInfo));
+            var response = new AltarsState(request.OpensWindow, true, false, true, "", 1, 20, 1, 16, 0, 1,
+                [16, 0, 0, 0, 0, 1, 100], [16, 0, 0, 0, 0, 1, 100], [16, 16], [1, 1], [40, 80, 120, 160, 160]);
+            Call("OnState", response);
+            Check(!window.Open, "a late response to the actual key request cannot open the timed-out window");
+            Call("OnState", response with { Open = true });
+            Check(window.Open, "an explicit /altars response still opens the window without a pending key ask");
+            window.Hide();
+            Set("_openAskedAt", 0L);
+            Call("AskWindow");
+            Call("OnState", response);
+            Check(window.Open && Get<long>("_openAskedAt") == 0, "an on-time answer opens the window and uses the ask once");
+            window.Hide();
+            Set("_windowKeyNoteAt", 0L);
+            log.GetStringBuilder().Clear();
+            for (var i = 0; i < 100; i++)
+            {
+                Call("OnWindowKey");
+                Call("OnState", response);
+                Call("OnWindowKey");  // close it again
+            }
+            Check(log.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Count(line => line.Contains("window key")) == 1,
+                "successful window-key asks are rate-limited too");
         }
         finally
         {

@@ -44,7 +44,7 @@ public sealed partial class MoreFlameAltarsMod
 
     private KeyBinding? _windowKey;
     private KeyChord _windowKeySaid;   // the window key kiln.log last named (client tick)
-    private long _windowKeyNoteAt;     // the last refused press kiln.log told of (any thread)
+    private long _windowKeyNoteAt;     // the last press kiln.log told of (any thread)
 
     /// <summary>A press of the window key or the pin key that opens nothing is told in kiln.log at most this often per key.</summary>
     internal const long KeyNoteMs = 2000;
@@ -143,9 +143,9 @@ public sealed partial class MoreFlameAltarsMod
             return;
         }
         why ??= AskWindow();
+        if (!KeyNoteDue(ref _windowKeyNoteAt, Environment.TickCount64)) return;
         if (why is null) Log.Info($"More Flame Altars: the window key ({KeyWords(_windowKey?.Key ?? KeyChord.None)}) asked the server for the Flame Altars window");
-        else if (KeyNoteDue(ref _windowKeyNoteAt, Environment.TickCount64))
-            Log.Info($"More Flame Altars: the window key ({KeyWords(_windowKey?.Key ?? KeyChord.None)}) was pressed, but the Flame Altars window did not open: {why}");
+        else Log.Info($"More Flame Altars: the window key ({KeyWords(_windowKey?.Key ?? KeyChord.None)}) was pressed, but the Flame Altars window did not open: {why}");
     }
 
     /// <summary>The pause menu's entry.</summary>
@@ -196,10 +196,15 @@ public sealed partial class MoreFlameAltarsMod
         if (Client.LocalPlayer.IsNone) return "your character is not in the world yet";
         lock (_uiLock)
         {
-            _openAskedAt = Environment.TickCount64;
-            _openAskedSession = Client.ClientWorldSession;
+            var now = Environment.TickCount64;
+            var session = Client.ClientWorldSession;
+            if (OpenAskLive(_openAskedAt, now, _openAskedSession, session)) return "still waiting for the server's answer";
+            _openAskedAt = now;
+            _openAskedSession = session;
         }
-        if (Send(AltarsAction.Refresh, level: AltarsRequest.OpenWindow)) return null;
+        // Opening belongs to the pending ask here, not an unconditional Open=true from the server: a late answer must
+        // not open the window after the 10 s timeout. A plain Refresh works with every server since 0.5.0.
+        if (Send(AltarsAction.Refresh)) return null;
         lock (_uiLock) _openAskedAt = 0;
         Hud.Toast("The Flame Altars window needs More Flame Altars on the server too.", ToastKind.Warning);
         return "the server did not take the ask (it needs More Flame Altars too)";
