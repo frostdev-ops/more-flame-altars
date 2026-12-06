@@ -83,7 +83,11 @@ public sealed partial class MoreFlameAltarsMod
     private int _pvProbeAimRev = -1;
     private volatile bool _pvDead;  // the local player's character is dead (a host learns it from its server part)
     private volatile bool _pvInspectIdle;  // a host's server-side combat reading; unknown means no inspection
+    private volatile string _pvInspectWhy = "";  // why that reading is not idle, for kiln.log (0.5.8)
     private long _pvInspectAt;
+    private volatile bool _pvPinLive;      // the pin keys work now (their Consume): the tick's verdict (0.5.8)
+    private long _pvPinNoteAt;             // the last refused pin press kiln.log told of
+    private (KeyChord Key, KeyChord Pad) _pvPinSaid;  // the pin keys kiln.log last named
     private string _pvLastHeadline = "";
     private bool _pvNoServer;
     private PreviewProbe? _pvProbe;
@@ -165,8 +169,11 @@ public sealed partial class MoreFlameAltarsMod
         {
             Toggle = K("toggle", "Ctrl+F5", "Placement preview on or off", pinnedOnly: false),
             Outlines = K("outlines", "Shift+F5", "Placement preview: nearby altars' outlines and names on or off", pinnedOnly: false),
-            Pin = K("pin", "F5", "Placement preview: pin the altar and look from above (again: unpin); at a placed altar: see its build area"),
-            PinPad = K("pin.pad", "Pad:RS", "Placement preview: pin and look from above, or a placed altar's build area (controller)"),
+            // on for good (0.5.8): Consume says whether the key works now, so a press that opens nothing reaches the tick, which
+            // says why in kiln.log (a switched-off binding's press never reaches the mod: HadToRegister's F5 at a placed altar
+            // in Fort Kelvin, 12-05, left no trace)
+            Pin = K("pin", "F5", "Placement preview: pin the altar and look from above (again: unpin); at a placed altar: see its build area", pinnedOnly: false),
+            PinPad = K("pin.pad", "Pad:RS", "Placement preview: pin and look from above, or a placed altar's build area (controller)", pinnedOnly: false),
             Up = K("move.up", "W", "Pinned altar: move up the screen (build area view: pan)"),
             Down = K("move.down", "S", "Pinned altar: move down the screen (build area view: pan)"),
             Left = K("move.left", "A", "Pinned altar: move left (build area view: pan)"),
@@ -197,6 +204,9 @@ public sealed partial class MoreFlameAltarsMod
             TurnRight = K("turn.right", "E", "Pinned altar: turn a quarter to the right"),
             AdjustPad = K("adjust.pad", "Pad:LS", "Pinned altar: the d-pad sets its height and facing, or moves it again (controller)"),
         };
+        SetPinLive(_pvKeys, false);
+        _pvPinSaid = (_pvKeys.Pin.Key, _pvKeys.PinPad.Key);
+        Log.Info($"More Flame Altars: the pin keys are {KeyWords(_pvKeys.Pin.Key)} and {KeyWords(_pvKeys.PinPad.Key)} (Kiln menu > Keys > More Flame Altars)");
         _pvListener = KeyInput.Listen(OnPreviewKey, KeyListenFlags.Own | KeyListenFlags.Pointer | KeyListenFlags.Pad);
         if (!_pvListener.Ok) Log.Info($"More Flame Altars: the placement preview's mouse and Escape keys are off here ({_pvListener.Reason})");
         Client.Tick += OnPreviewTick;
@@ -338,7 +348,22 @@ public sealed partial class MoreFlameAltarsMod
         if (_pvPlaced is not null && !inspectIdle) ClosePlaced(null);  // combat takes back its camera and right-stick click
         var inspectLive = InspectKeysLive(_pvScreen, _window is { Open: true }, inspectIdle);
         var look = inspectLive && _pvPlaced is null ? LookedAtAltar(now) : null;
-        keys.Pin.Enabled = keys.PinPad.Enabled = (show && PreviewKeysLive()) || (inspectLive && (look is not null || _pvPlaced is not null));
+        var pinLive = (show && PreviewKeysLive()) || (inspectLive && (look is not null || _pvPlaced is not null));
+        var wasLive = _pvPinLive;  // what the key did at the press: kept from the game (live) or left to it
+        SetPinLive(keys, pinLive);
+        SayPinKeys(keys);
+        // every press of the pin keys comes here (0.5.8): one the game got (the key was resting), or one the key no longer
+        // works for, opens nothing, and kiln.log says why
+        int pinKey = keys.Pin.TakePresses(), pinPad = keys.PinPad.TakePresses();
+        var pinPressed = pinKey + pinPad > 0;
+        if (pinPressed && !(pinLive && wasLive))
+        {
+            if (KeyNoteDue(ref _pvPinNoteAt, now))
+                Log.Info($"More Flame Altars: the pin key ({KeyWords(pinKey > 0 ? keys.Pin.Key : keys.PinPad.Key)}) was pressed, but nothing " +
+                         "opened: " + (pinLive ? "it was pressed just as it started to work (the game had it); press it again"
+                             : PinRefusal(cfg.PlacementPreview, holding, _pvScreen, _window is { Open: true }, () => InspectBusyNow(now), () => InspectMissNow(now))));
+            pinPressed = false;
+        }
         SetPinnedKeys();
         PlacingStep(now);
         if (!show && look is null && _pvPlaced is null)
@@ -347,14 +372,12 @@ public sealed partial class MoreFlameAltarsMod
             _pvDraw?.Dispose();
             _pvDraw = null;
             while (_pvActs.TryDequeue(out _)) { }
-            keys.Pin.TakePresses();  // a press from before is not the next altar's
-            keys.PinPad.TakePresses();
             return;
         }
         _pvDraw ??= Events.On<RenderFrameEvent>(OnPreviewFrame);
         if (!show)
         {
-            if (keys.Pin.TakePresses() + keys.PinPad.TakePresses() > 0)
+            if (pinPressed)
             {
                 if (_pvPlaced is not null) ClosePlaced(null);
                 else if (look is not null) OpenPlaced(look, now);
@@ -370,7 +393,7 @@ public sealed partial class MoreFlameAltarsMod
         var around = _pin?.Origin ?? candidate ?? (Render.Camera.Valid ? Render.Camera.Pivot : (WorldPosition?)null);
         if (around is { } point) AskZones(now, point);
 
-        if (keys.Pin.TakePresses() + keys.PinPad.TakePresses() > 0)
+        if (pinPressed)
         {
             if (_pin is not null) Unpin(null);
             else if (candidate is { } c) PinAt(c, now);
@@ -411,17 +434,105 @@ public sealed partial class MoreFlameAltarsMod
     internal static bool InspectKeysLive(ScreenKind screen, bool windowOpen, bool idle) =>
         screen == ScreenKind.InGame && !windowOpen && idle;
 
-    internal static bool InspectIdle(PlayerSnapshot? state) => state is not null &&
-        state.Check(PlayerStateId.Dead) == false && state.Check(PlayerStateId.Spawning) == false &&
-        state.Check(PlayerStateId.InCombat) == false && state.Check(PlayerStateId.InRangeCombat) == false &&
-        state.Check(PlayerStateId.Blocking) == false && state.Check(PlayerStateId.Dodging) == false &&
-        state.Check(PlayerStateId.InTargetLockCombatMode) == false;
+    internal static bool InspectIdle(PlayerSnapshot? state) => state is not null && InspectBusy(state.Check) is null;
+
+    /// <summary>The named states that keep inspection off: each must read false (unknown counts as busy).</summary>
+    internal static readonly PlayerStateId[] InspectStates =
+    [
+        PlayerStateId.Dead, PlayerStateId.Spawning, PlayerStateId.InCombat, PlayerStateId.InRangeCombat, PlayerStateId.Blocking,
+        PlayerStateId.Dodging, PlayerStateId.InTargetLockCombatMode,
+    ];
+
+    /// <summary>Why the character is not idle for inspection, in words for kiln.log ("InCombat", "Spawning unknown"), or
+    /// null when every named state reads false.</summary>
+    internal static string? InspectBusy(Func<PlayerStateId, bool?> check)
+    {
+        var busy = new List<string>();
+        foreach (var state in InspectStates)
+        {
+            var on = check(state);
+            if (on != false) busy.Add(on is null ? $"{state} unknown" : state.ToString());
+        }
+        return busy.Count == 0 ? null : "your character is not idle (" + string.Join(", ", busy) + ")";
+    }
+
+    /// <summary>A host's reading from its own server part counts this long (it is asked every 250 ms).</summary>
+    internal const long InspectFreshMs = 500;
 
     private bool ReadInspectIdle(long now)
     {
-        if (Client.IsHosting) return _pvInspectIdle && now - _pvInspectAt <= 500;
+        if (Client.IsHosting) return _pvInspectIdle && now - _pvInspectAt <= InspectFreshMs;
         try { return InspectIdle(PlayerStates.Read(Client.LocalPlayer)); }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return false; }
+    }
+
+    /// <summary><see cref="ReadInspectIdle"/>'s "no", in words (only after a refused press); null when idle.</summary>
+    private string? InspectBusyNow(long now)
+    {
+        if (Client.IsHosting)
+        {
+            if (_pvInspectAt == 0) return "this game's own server part has not said yet whether your character is idle";
+            if (now - _pvInspectAt > InspectFreshMs)
+                return $"this game's own server part last said whether your character is idle {now - _pvInspectAt} ms ago (it counts for {InspectFreshMs} ms)";
+            return _pvInspectIdle ? null : _pvInspectWhy is { Length: > 0 } why ? why : "your character is not idle";
+        }
+        try
+        {
+            return PlayerStates.Read(Client.LocalPlayer) is { } state ? InspectBusy(state.Check) : "your character's state cannot be read here";
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            return $"your character's state cannot be read here ({e.GetType().Name}: {e.Message})";
+        }
+    }
+
+    /// <summary>Why the crosshair is on no placed altar (only after a refused press).</summary>
+    private string InspectMissNow(long now)
+    {
+        CrosshairHit? hit = null;
+        string? unreadable = null;
+        try
+        {
+            if (Crosshair.Available) hit = Crosshair.Read(out _);
+            else unreadable = "the crosshair cannot be read on this game build";
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException)
+        {
+            unreadable = $"the crosshair cannot be read ({e.GetType().Name})";
+        }
+        if (unreadable is not null) return unreadable;
+        var d = _pvData;
+        var zones = _pvNoServer ? null : d is not null && now - d.At <= ZonesEveryMs * 2 ? d.Zones : null;
+        return PreviewGeometry.InspectMiss(zones, _pvNoServer, hit, Client.IsHosting);
+    }
+
+    /// <summary>Why a press of the pin key opened nothing, in words for kiln.log (0.5.8). The gates are the ones the client tick
+    /// keeps the key live by, in the same order; the last two are read only when asked.</summary>
+    internal static string PinRefusal(bool previewOn, bool? holding, ScreenKind screen, bool windowOpen, Func<string?> busy, Func<string> miss)
+    {
+        if (!previewOn) return "the placement preview is off (placementPreview; its on/off key or the settings switch it on)";
+        if (holding == true)
+            return windowOpen ? "the Flame Altars window is open"
+                : $"the game shows {ScreenWords(screen)}, and the pin works only in play";
+        if (screen != ScreenKind.InGame) return $"the game shows {ScreenWords(screen)}, and a placed altar's build area opens only in play";
+        if (windowOpen) return "the Flame Altars window is open";
+        return busy() ?? miss();
+    }
+
+    /// <summary>The pin keys work now (kept from the game) or rest (the game gets them, the tick says why in kiln.log).</summary>
+    private void SetPinLive(PvKeys keys, bool live)
+    {
+        keys.Pin.Enabled = keys.PinPad.Enabled = true;
+        keys.Pin.Consume = keys.PinPad.Consume = live;
+        _pvPinLive = live;
+    }
+
+    /// <summary>The pin keys' names in kiln.log when the player gives them others (support reports have no keys file).</summary>
+    private void SayPinKeys(PvKeys keys)
+    {
+        if ((keys.Pin.Key, keys.PinPad.Key) == _pvPinSaid) return;
+        _pvPinSaid = (keys.Pin.Key, keys.PinPad.Key);
+        Log.Info($"More Flame Altars: the pin keys are now {KeyWords(keys.Pin.Key)} and {KeyWords(keys.PinPad.Key)}");
     }
 
     /// <summary>The game's screen keeps the pin: play, and the text chat (its keys rest meanwhile). A menu ends it.</summary>
@@ -552,7 +663,12 @@ public sealed partial class MoreFlameAltarsMod
         Unpin(null);
         ClosePlaced(null);
         _pvLookAltar = null;
-        if (_pvKeys is { } keys) keys.Pin.Enabled = keys.PinPad.Enabled = false;
+        if (_pvKeys is { } keys)
+        {
+            SetPinLive(keys, false);
+            keys.Pin.TakePresses();  // from before this world (a press in the menu waits for the first tick): not this world's
+            keys.PinPad.TakePresses();
+        }
         _pvData = null;
         _pvFrame = null;
         _pvDraw?.Dispose();
@@ -561,6 +677,7 @@ public sealed partial class MoreFlameAltarsMod
         _pvLocalHeld = -1;
         _pvDead = false;
         _pvInspectIdle = false;
+        _pvInspectWhy = "";
         _pvInspectAt = _pvHeldNext = _pvHostAskNext = 0;
         if (_pvPlacing is { } open)
             PlaceLog(open.No, $"{open.Request}: left unanswered ({open.Last}): the world ended or changed", warn: true);
@@ -1318,8 +1435,8 @@ public sealed partial class MoreFlameAltarsMod
     private List<KeyChord> LiveChords(PvKeys k)
     {
         var live = new List<KeyChord>();
-        if (k.Pin.Enabled) live.Add(k.Pin.Key);
-        if (k.PinPad.Enabled) live.Add(k.PinPad.Key);
+        if (_pvPinLive) live.Add(k.Pin.Key);
+        if (_pvPinLive) live.Add(k.PinPad.Key);
         if (_pin is not null || _pvPlaced is not null) live.AddRange(k.Pinned.Where(b => b.Enabled && b != k.OutlinesPad).Select(b => b.Key));
         return live;
     }
@@ -1329,7 +1446,8 @@ public sealed partial class MoreFlameAltarsMod
     private bool SwitchShadowed(KeyBinding sw, string what, List<KeyChord> live)
     {
         if (!PreviewGeometry.Shadowed(sw.Key, live)) return false;
-        var other = _pvKeys!.Pinned.Append(_pvKeys.Pin).Append(_pvKeys.PinPad).FirstOrDefault(b => b.Enabled && b.Key == sw.Key);
+        var other = _pvKeys!.Pinned.Append(_pvKeys.Pin).Append(_pvKeys.PinPad)
+            .FirstOrDefault(b => (b == _pvKeys.Pin || b == _pvKeys.PinPad ? _pvPinLive : b.Enabled) && b.Key == sw.Key);
         if (_pvShadowSaid.Add($"{sw.Id}={sw.Key}"))
         {
             var text = $"\"{what}\" is on {Key(sw)}, which is also \"{other?.Description ?? "another key"}\" here: that one wins. " +

@@ -84,14 +84,15 @@ public sealed partial class MoreFlameAltarsMod
     private void TellHostHolding(EntityId player)
     {
         if (!IsLocalHost(player)) return;
-        bool holding, dead, idle;
+        bool holding, dead;
+        string? busy;
         var session = Client.ServerWorldSession;
         try
         {
             holding = Players.Find(player)?.HeldItem.Id == PreviewGeometry.FlameAltarItem;
             var state = PlayerStates.Read(player);
             dead = state?.Is(PlayerStateId.Dead) == true;
-            idle = InspectIdle(state);
+            busy = state is null ? "your character's state cannot be read in this game's own server part" : InspectBusy(state.Check);
         }
         catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { return; }
         Client.Post(() =>
@@ -99,7 +100,8 @@ public sealed partial class MoreFlameAltarsMod
             if (session != Client.ServerWorldSession || player != Client.LocalPlayer) return;
             OnPreviewHolding(holding);
             _pvDead = dead;
-            _pvInspectIdle = idle;
+            _pvInspectIdle = busy is null;
+            _pvInspectWhy = busy ?? "";
             _pvInspectAt = Environment.TickCount64;
         });
     }

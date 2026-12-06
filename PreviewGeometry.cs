@@ -702,6 +702,35 @@ internal static class PreviewGeometry
         hit.IsFresh && hit.IsHit && hit.HasEntity && hit.Distance is >= 0 and <= 31 && hit.Position is { } at
             ? AltarUnder(zones, at, hosting ? hit.Entity.Value : 0) : null;
 
+    /// <summary>Why <see cref="InspectTarget"/> picks no altar, in words for kiln.log (0.5.8): the crosshair, the server's
+    /// areas, or the match with an altar. <paramref name="zones"/> null: none recent; <paramref name="noServer"/>: the
+    /// server sends none.</summary>
+    internal static string InspectMiss(IReadOnlyList<PreviewZone>? zones, bool noServer, CrosshairHit? hit, bool hosting)
+    {
+        if (hit is not { } h) return "the crosshair has no reading yet";
+        if (!h.IsFresh) return "the crosshair's reading is old";
+        if (!h.IsHit || h.Position is not { } at) return "the crosshair is on nothing within reach";
+        if (!h.HasEntity) return "the crosshair is on the ground, not on an object";
+        if (h.Distance is not (>= 0 and <= 31))
+            return $"the object under the crosshair is {(h.Distance is { } m ? $"{m:0.#} m" : "an unknown distance")} away (31 m at most)";
+        if (noServer) return "the server sends no build areas (it needs More Flame Altars too)";
+        if (zones is null) return "no recent build areas from the server yet";
+        if (AltarUnder(zones, at, hosting ? h.Entity.Value : 0) is not null) return "the crosshair is on a Flame Altar now";
+        var nearest = zones.OrderBy(z => Horizontal(z.AltarAt, at)).FirstOrDefault();
+        if (nearest is null) return "no Flame Altar is near the crosshair";
+        var metres = Horizontal(nearest.AltarAt, at);
+        var height = at.Y - nearest.AltarAt.Y;
+        var tall = height >= -AltarPickBelow && height <= AltarPickAbove;
+        if (metres > AltarPickMetres)
+            return $"the nearest Flame Altar is {metres:0.0} m from the crosshair's point (it counts within {AltarPickMetres} m)";
+        if (!tall)
+            return $"the crosshair's point is {height:+0.0;-0.0} m from the nearest Flame Altar's foot (it counts from -{AltarPickBelow} to +{AltarPickAbove} m)";
+        if (hosting && nearest.Altar != h.Entity.Value)
+            return $"the crosshair is on object {h.Entity.Value}, {metres:0.0} m from Flame Altar {nearest.Altar}: in a world you host only " +
+                   "the altar's own object counts";
+        return "two Flame Altars are as near to the crosshair's point";
+    }
+
     /// <summary>A placed altar's areas to draw: its area now (the server's box) and the larger ones of its next levels around
     /// the same centre, as level 1 to 5 boxes, and the first one to draw (its level now). An area of no known level is
     /// drawn alone.</summary>
