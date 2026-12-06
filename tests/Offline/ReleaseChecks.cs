@@ -87,8 +87,11 @@ internal static class ReleaseChecks
             "the changelog's newest entry is 0.5.8");
         var entry058 = string.Join(" ", top[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         Check(entry058.Contains("HadToRegister") && entry058.Contains("window key") && entry058.Contains("F5") &&
-              entry058.Contains("kiln.log") && entry058.Contains("0.2.0-dev.32.14"),
-            "0.5.8 credits HadToRegister, says what changed for the window key and F5, where the log is, and keeps the Kiln floor");
+              entry058.Contains("kiln.log") && entry058.Contains("0.2.0-dev.32.24"),
+            "0.5.8 credits HadToRegister, says what changed for the window key and F5, where the log is, and the Kiln floor");
+        Check(entry058.Contains("`.kiln`") && entry058.Contains("kiln/mods/") && entry058.Contains("kiln/config/more-flame-altars.json") &&
+              entry058.Contains("folder") && entry058.Contains("0.5.7"),
+            "0.5.8 says it ships as one .kiln, how to install it, that settings are kept, that an old folder wins, and what older Kiln uses");
         return n;
     }
 }

@@ -13,7 +13,12 @@
 - The reported keys doing nothing have not been checked in a real game yet; this change adds the reasons needed to
   investigate them, rather than claiming their cause is fixed.
 - Thanks to HadToRegister for both reports.
-- Still needs Kiln 0.2.0-dev.32.14 or later. Put 0.5.8 on the server and every player.
+- **More Flame Altars now ships as a single `.kiln` file.** Install or update it in one step: double-click it, drag
+  it onto the Kiln launcher, or copy it into `kiln/mods/`. Your settings (`kiln/config/more-flame-altars.json`) are
+  kept. If you copied an older More Flame Altars in by hand, delete its `more-flame-altars` folder from `kiln/mods/`,
+  or the old folder is used instead of the new file. Restart the server or your game after installing it, as before.
+- Needs Kiln 0.2.0-dev.32.24 or later (was 0.2.0-dev.32.14). Put 0.5.8 on the server and every player. On Kiln
+  0.2.0-dev.32.14 to 0.2.0-dev.32.23, stay on 0.5.7.
 
 ## 0.5.7
 

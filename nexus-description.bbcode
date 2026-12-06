@@ -1,7 +1,7 @@
 [center][size=5][b][color=#FF6A1A]More Flame Altars[/color][/b][/size]
 [size=3][color=#D4D4D8]Found every base from day one: 16 Flame Altars at every Flame level, and bigger build areas if you like.[/color][/size]
 
-[size=2][b][color=#F9C74F]NEEDS KILN 0.2.0-dev.32.14+[/color]  [color=#71717A]◆[/color]  [color=#F9C74F]SERVER + EVERY PLAYER[/color]  [color=#71717A]◆[/color]  [color=#F9C74F]MIT[/color][/b][/size][/center]
+[size=2][b][color=#F9C74F]NEEDS KILN 0.2.0-dev.32.24+[/color]  [color=#71717A]◆[/color]  [color=#F9C74F]SERVER + EVERY PLAYER[/color]  [color=#71717A]◆[/color]  [color=#F9C74F]MIT[/color][/b][/size][/center]
 
 [center][url=https://discord.gg/7pjr8SMTfU][img]https://frostdev.io/kiln/discord-banner.png[/img][/url]
 [size=2][color=#A1A1AA]Questions, bug reports and ideas: the Kiln Discord.[/color][/size][/center]
@@ -60,17 +60,20 @@ With [b]mergeBases[/b] (on by default together with beyondSixteen), once your wo
 Known risks: nobody has tested more than 16 altars with this version in a real game yet; past about 43 zones the game's zone message to players gets big, and a player may miss zone updates; a player's game draws at most 32 zone borders at once.[/color][/size][/quote]
 [line]
 [size=5][b][color=#FF6A1A]Installation instructions[/color][/b][/size]
-[size=3][color=#D4D4D8]This mod needs [url=https://www.nexusmods.com/enshrouded/mods/301][color=#F9C74F]Kiln[/color][/url] [b]0.2.0-dev.32.14 or later[/b] on the server and on every player's game. Both sides read the altar limits, and Kiln provides the base menu guard on each client. On Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use 0.5.4. On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use the archived 0.4.4 in the Files tab (no placement preview); on Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, the archived 0.3.0 (no build area setting).[/color][/size]
+[size=3][color=#D4D4D8]This mod needs [url=https://www.nexusmods.com/enshrouded/mods/301][color=#F9C74F]Kiln[/color][/url] [b]0.2.0-dev.32.24 or later[/b] on the server and on every player's game. Both sides read the altar limits, and Kiln provides the base menu guard on each client. Since 0.5.8 the mod is one file, [b]more-flame-altars-<version>.kiln[/b]: the zip in the Files tab holds just that file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use 0.5.7. On Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use 0.5.4. On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use the archived 0.4.4 in the Files tab (no placement preview); on Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, the archived 0.3.0 (no build area setting).[/color][/size]
 
 [size=4][b][color=#F9C74F]Dedicated server[/color][/b][/size]
-[size=3][color=#D4D4D8]Unzip it into the server's [b]kiln/mods/[/b] folder and restart the server. The settings are in [b]kiln/config/more-flame-altars.json[/b] (or in /altars) and apply at the next start; with [b]beyondSixteen[/b] on, the altar settings apply at once. Players who join need the mod too: Kiln's modpack hands it to players who join a Kiln server, and their game loads it with no extra setting.[/color][/size]
+[size=3][color=#D4D4D8]Copy the [b].kiln[/b] file into the server's [b]kiln/mods/[/b] folder and restart the server. The settings are in [b]kiln/config/more-flame-altars.json[/b] (or in /altars) and apply at the next start; with [b]beyondSixteen[/b] on, the altar settings apply at once. Players who join need the mod too: Kiln's modpack hands it to players who join a Kiln server, and their game loads it with no extra setting.[/color][/size]
 
 [size=4][b][color=#F9C74F]Playing on your own, or hosting[/color][/b][/size]
 [list=1]
-[*][size=3][color=#D4D4D8]Open the Kiln Launcher's [b]Library[/b] page and drop in the zip from the Files tab.[/color][/size][/*]
+[*][size=3][color=#D4D4D8]Double-click the [b].kiln[/b] file, drag it onto the Kiln Launcher, or pick it with [b]Add mods[/b].[/color][/size][/*]
 [*][size=3][color=#D4D4D8]Add it to your profile under [b]Profiles[/b], then press [b]Play[/b].[/color][/size][/*]
 [/list]
 [size=3][color=#D4D4D8]On a world you host from your own game it loads with no extra setting.[/color][/size]
+
+[size=4][b][color=#F9C74F]Updating[/color][/b][/size]
+[size=3][color=#D4D4D8]Install the new [b].kiln[/b] the same way, or replace the old file: don't keep two versions side by side. If you copied 0.5.7 or earlier in by hand, delete its [b]more-flame-altars[/b] folder from [b]kiln/mods/[/b] (a folder wins over a .kiln with the same id). Restart the server or your game afterwards. Your settings in kiln/config/more-flame-altars.json are kept.[/color][/size]
 [line]
 [size=5][b][color=#FF6A1A]Settings[/color][/b][/size]
 [list]

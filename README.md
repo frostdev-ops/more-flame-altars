@@ -8,8 +8,9 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.8, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
-> to 0.2.0-dev.32.13, use **0.5.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
+> **Which version?** This README describes 0.5.8, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
+> file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use **0.5.7**; on Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use
+> **0.5.4**, both from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
 > On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
 > area setting). Still on Kiln 0.2.0-dev.27? Use **0.1.0**: 16 Flame Altars at every Flame level (see
@@ -31,18 +32,28 @@ as the game's; every side is capped at **239 m**, so levels 4-5 stop growing at 
 
 ## Needs
 
-Use Kiln 0.2.0-dev.32.14 or later on the server and on every player's game. Both sides read the altar limits, and
+Use Kiln 0.2.0-dev.32.24 or later on the server and on every player's game. Both sides read the altar limits, and
 Kiln supplies the base menu guard on each player's game. Kiln's modpack hands the mod to players who join a Kiln
 server. A player's game loads it with no extra setting in a world you host and when you join a server that runs it.
 
 ## Install
 
-- **Kiln Launcher:** Library, import `more-flame-altars-<version>.zip`, switch it on in your profile.
-- **Dedicated server with Kiln:** unzip it into the server's `kiln/mods` folder and restart the server.
+Since 0.5.8 More Flame Altars is one file, `more-flame-altars-<version>.kiln` (the zip on Nexus and in
+[Releases](https://github.com/frostdev-ops/more-flame-altars/releases) holds just that file).
+
+- **Kiln Launcher:** double-click the `.kiln`, drag it onto the launcher, or pick it with **Add mods**, then switch it
+  on in your profile.
+- **Dedicated server with Kiln:** copy the `.kiln` into the server's `kiln/mods/` folder and restart the server.
+
+**Updating.** Install the new `.kiln` the same way, or replace the old file: don't keep two versions side by side. If
+you copied 0.5.7 or earlier in by hand, delete its `more-flame-altars` folder from `kiln/mods/` (a folder wins over a
+`.kiln` with the same id). The mod changes the game's data at the start, so restart the server or your game after an
+update. Your settings live outside the mod, in Kiln's config folder (below), and are kept.
 
 ## Settings
 
-`kiln/config/more-flame-altars.json` (or the mod's settings in Kiln's in-game menu). The game's table is changed once,
+`kiln/config/more-flame-altars.json` (or the mod's settings in Kiln's in-game menu), outside the mod's own file: an
+update or a reinstall keeps them. The game's table is changed once,
 when the game or the server starts, so a change applies at the next start. With `beyondSixteen` on, a change to the
 Flame Altar settings (`altars`, `extraAltars`, `beyondSixteen`, `mergeBases`) applies at once instead, also when you
 switch `beyondSixteen` on: the mod's hook then answers the game's altar limit from the settings as they are saved, and
@@ -282,7 +293,8 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
 
 ### More than 16 altar zones: what to do
 
-- **Update the server and every player to Kiln 0.2.0-dev.32.14 or later.** If a client's guard is unavailable,
+- **Update the server and every player to Kiln 0.2.0-dev.32.24 or later** (0.5.8's minimum; the guard is in Kiln
+  since 0.2.0-dev.32.14). If a client's guard is unavailable,
   More Flame Altars logs the reason from `limits.altar_ui_guard` in that player's `kiln.log`. A client with the guard
   off can still crash when a base holds more than 32 altars. With the guard active, Kiln logs the first time it leaves
   an altar out of a full menu list.
@@ -643,7 +655,8 @@ too (then capped at 32), and the `/altars` window.
 - **0.5.8**: the window key and pin keys are no longer silently switched off by the mod. When a press reaches the mod
   but cannot act, `kiln.log` says why, without repeating more than once per key every 2 seconds. The log also names the
   keys you set, and unanswered window requests expire after 10 seconds. The reported problems still need a real-game
-  check. Thanks to HadToRegister for the reports. See [CHANGELOG](CHANGELOG.md).
+  check. Thanks to HadToRegister for the reports. Ships as one `.kiln` file and needs Kiln 0.2.0-dev.32.24 or later
+  (see [Install](#install)). See [CHANGELOG](CHANGELOG.md).
 - **0.5.7**: an altar placed from the pin goes half a metre into the ground and faces north, east, south or west, as
   one placed by hand does (before, it stood on top of the ground and could be turned 45 degrees, with a diamond-shaped
   build area). While pinned, `R` / `F` set its height and `Q` / `E` turn it (controller: `LS`, then the d-pad), shown
@@ -754,12 +767,15 @@ To make its zip: `mkdir -p dist && (cd eml && zip -r ../dist/more-flame-altars-0
 
 ## Development
 
+You need the .NET 10 SDK. Kiln's packages come from Kiln 0.2.0-dev.32.24's public SDK feed, set in `nuget.config`
+(`https://frostdev.io/kiln/downloads/0.2.0-dev.32.24/sdk/feed/index.json`); everything else from nuget.org.
+
 ```sh
-ln -s <Kiln 0.2.0-dev.31.35 release>/sdk kiln-sdk     # the SDK (its .nupkg files)
+# dist/more-flame-altars-<version>.kiln and its release zip (the zip holds only the .kiln)
 dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/
-# managed regression checks; no game server needed
+# managed regression checks; no game server needed. They check the .kiln in dist/ too: pack first
 /mnt/Dongus/kiln-wave/tools/slot dotnet run --project tests/Offline -c Release
-# lab check (a lab made with Kiln's tools/lab/lab.sh, Kiln 0.2.0-dev.32.14 or later in it)
+# lab check (a lab made with Kiln's tools/lab/lab.sh, Kiln 0.2.0-dev.32.24 or later in it)
 lab=/path/to/lab
 dotnet build -c Release -t:KilnDeploy -p:KilnServer="$lab"
 (cd tests/LabTest && dotnet build -c Release -t:KilnDeploy -p:KilnServer="$lab")
