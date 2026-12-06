@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.8
+
+- Fixed: the Flame Altars window key could do nothing at all. If you gave it a key in Kiln menu > Keys and pressing it
+  in play did not open the window, it should now. `/altars` and the pause menu's **Flame Altars** entry worked before
+  and still do.
+- Pressing `F5` (or your pin key) while looking at a placed altar could do nothing, without any message. When it
+  still does nothing, Kiln's log (`kiln/logs/kiln.log`) now says why, for example that you were in combat, or that the
+  crosshair was on something next to the altar rather than the altar itself. The same goes for the window key. Please
+  send that log with your report.
+- The log also names the window key and the pin keys you have set, at the start and when you change them.
+- Thanks to HadToRegister for both reports.
+- Still needs Kiln 0.2.0-dev.32.14 or later. Put 0.5.8 on the server and every player.
+
 ## 0.5.7
 
 - Flame Altars placed from the view from above (F5) now go half a metre into the ground, like the ones you place

@@ -19,17 +19,17 @@ internal static class ReleaseChecks
         Check(repo is not null, "the source worktree is available for release checks");
         var root = repo!.FullName;
         var project = XDocument.Load(Path.Combine(root, "MoreFlameAltars.csproj"));
-        Check(project.Descendants("Version").Single().Value == "0.5.7", "the project version is 0.5.7");
+        Check(project.Descendants("Version").Single().Value == "0.5.8", "the project version is 0.5.8");
         Check(project.Descendants("KilnDependency").Single(e => (string?)e.Attribute("Include") == "kiln")
             .Attribute("Version")!.Value == ">=0.2.0-dev.32.14", "the project requires Kiln dev.32.14 or newer");
         var assembly = typeof(MoreFlameAltarsMod).Assembly;
-        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.7",
-            "the built mod version is 0.5.7");
+        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.8",
+            "the built mod version is 0.5.8");
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "bin", configuration, "net10.0", "kiln.mod.json")));
         var mod = manifest.RootElement;
-        Check(mod.GetProperty("version").GetString() == "0.5.7" && mod.GetProperty("side").GetString() == "both",
-            "the generated manifest is 0.5.7 on both sides");
+        Check(mod.GetProperty("version").GetString() == "0.5.8" && mod.GetProperty("side").GetString() == "both",
+            "the generated manifest is 0.5.8 on both sides");
         // 0.5.6: the launcher can tell players a new version is out (Pawz's suggestion), from the GitHub releases (tag
         // v0.5.6, more-flame-altars-0.5.6.zip, as every release since 0.4.2), and links the Nexus page
         Check(mod.GetProperty("url").GetString() == "https://www.nexusmods.com/enshrouded/mods/353", "the manifest's url is the Nexus page");
@@ -60,13 +60,21 @@ internal static class ReleaseChecks
             "0.5.6 thanks HadToRegister for the build area view and Pawz for the update notice");
         // 0.5.7 (HadToRegister): the pinned altar's height and facing
         var newest = notes.Split("## 0.5.7", 2);
-        Check(newest.Length == 2 && notes.IndexOf("## ", StringComparison.Ordinal) == notes.IndexOf("## 0.5.7", StringComparison.Ordinal) &&
-              notes.IndexOf("## 0.5.7", StringComparison.Ordinal) < notes.IndexOf("## 0.5.6", StringComparison.Ordinal),
-            "the changelog's newest entry is 0.5.7");
+        Check(newest.Length == 2 && notes.IndexOf("## 0.5.7", StringComparison.Ordinal) < notes.IndexOf("## 0.5.6", StringComparison.Ordinal),
+            "the changelog has 0.5.7 above 0.5.6");
         var entry057 = string.Join(" ", newest[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         Check(entry057.Contains("HadToRegister") && entry057.Contains("height") && entry057.Contains("facing", StringComparison.OrdinalIgnoreCase) &&
               entry057.Contains("square") && entry057.Contains("0.2.0-dev.32.14"),
             "0.5.7 credits HadToRegister for the height control, says what changed in the facing, and keeps the Kiln floor");
+        // 0.5.8 (HadToRegister): the window key and the pin key at a placed altar
+        var top = notes.Split("## 0.5.8", 2);
+        Check(top.Length == 2 && notes.IndexOf("## ", StringComparison.Ordinal) == notes.IndexOf("## 0.5.8", StringComparison.Ordinal) &&
+              notes.IndexOf("## 0.5.8", StringComparison.Ordinal) < notes.IndexOf("## 0.5.7", StringComparison.Ordinal),
+            "the changelog's newest entry is 0.5.8");
+        var entry058 = string.Join(" ", top[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Check(entry058.Contains("HadToRegister") && entry058.Contains("window key") && entry058.Contains("F5") &&
+              entry058.Contains("kiln.log") && entry058.Contains("0.2.0-dev.32.14"),
+            "0.5.8 credits HadToRegister, says what changed for the window key and F5, where the log is, and keeps the Kiln floor");
         return n;
     }
 }

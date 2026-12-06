@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.7, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
+> **Which version?** This README describes 0.5.8, which needs Kiln 0.2.0-dev.32.14 or later. On Kiln 0.2.0-dev.31.35
 > to 0.2.0-dev.32.13, use **0.5.4** from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
 > On Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, use **0.3.0** (no build
@@ -357,7 +357,8 @@ world's Flame level. The window also has the `beyondSixteen` and `mergeBases` sw
   lists it in the Kiln menu under **Mods > Menu entries** instead.
 - **A key:** Kiln menu > **Keys** > More Flame Altars > "Flame Altars window". It has no key by default (the letters the
   game leaves free are other mods' keys, and a Kiln key is taken from the game and from them), so pick one there. It
-  works in play, not while the chat or a game menu is up; pressed again, it closes the window.
+  works in play, not while the chat or a game menu is up; pressed again, it closes the window. Since 0.5.8, when a
+  press opens nothing, `kiln.log` says why.
 
 Both ask the server exactly as `/altars` does: everyone sees the window, and only players with
 `more-flame-altars.manage` can change anything (in your own single-player or hosted world, that is you). On a server
@@ -380,6 +381,17 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.8, offline (`tests/Offline`, 4723 checks): the window key and the pin keys stay switched on in Kiln, so every press
+reaches the mod; they are kept from the game only where they work (the window key in play, the pin keys while an altar
+can be pinned or a placed altar's area opened), as before, and the client tick puts the window key right even when no
+screen change came. Each gate a refused press can stop at has its words in `kiln.log`, in the order the tick checks
+them: the preview switched off, the screen, the Flame Altars window, each of the seven character states that is on or
+unknown (also when a host's own server part read them), and why the crosshair is on no altar (no reading, an old
+reading, terrain, beyond 31 m, no areas from the server, an altar too far aside or too far up or down, two altars as
+near, or, in a world you host, another object beside the altar, with both ids). An ask for the window that the server
+never answers is given up after 10 s, with a line. **Not seen in a real game:** which gate stopped HadToRegister's
+`F5` in Fort Kelvin, and whether his window key now opens the window. No in-game check was run for 0.5.8.
 
 0.5.7, offline (`tests/Offline`, 4583 checks): the pinned altar's default height (half a metre under the
 ground, the game's own pivot) and facing (one of the four directions, never a diagonal, the exact quarter turns handed
@@ -627,6 +639,10 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.8**: the Flame Altars window key works again for players whose key did nothing, and when the window key or
+  `F5` at a placed altar opens nothing, `kiln.log` says why (in combat, not in play, the crosshair on something beside
+  the altar, and so on). The log also names the keys you set. Thanks to HadToRegister for the reports. See
+  [CHANGELOG](CHANGELOG.md).
 - **0.5.7**: an altar placed from the pin goes half a metre into the ground and faces north, east, south or west, as
   one placed by hand does (before, it stood on top of the ground and could be turned 45 degrees, with a diamond-shaped
   build area). While pinned, `R` / `F` set its height and `Q` / `E` turn it (controller: `LS`, then the d-pad), shown
