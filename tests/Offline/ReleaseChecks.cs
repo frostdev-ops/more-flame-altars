@@ -21,7 +21,19 @@ internal static class ReleaseChecks
         var project = XDocument.Load(Path.Combine(root, "MoreFlameAltars.csproj"));
         Check(project.Descendants("Version").Single().Value == "0.5.8", "the project version is 0.5.8");
         Check(project.Descendants("KilnDependency").Single(e => (string?)e.Attribute("Include") == "kiln")
-            .Attribute("Version")!.Value == ">=0.2.0-dev.32.14", "the project requires Kiln dev.32.14 or newer");
+            .Attribute("Version")!.Value == ">=0.2.0-dev.32.24", "the project requires Kiln dev.32.24 or newer");
+        // 0.5.8 builds on Kiln 0.2.0-dev.32.24's public SDK feed and ships as a .kiln package
+        Check(project.Root!.Attribute("Sdk")!.Value == "Kiln.Sdk/0.2.0-dev.32.24", "the mod builds on Kiln.Sdk 0.2.0-dev.32.24");
+        var feeds = XDocument.Load(Path.Combine(root, "nuget.config")).Descendants("packageSources").Single().Elements("add")
+            .Select(e => (string?)e.Attribute("value")).ToArray();
+        Check(feeds.Contains("https://frostdev.io/kiln/downloads/0.2.0-dev.32.24/sdk/feed/index.json") &&
+              !feeds.Any(f => f is null || !f.StartsWith("https://", StringComparison.Ordinal)),
+            "nuget.config takes Kiln's packages from the public 32.24 feed and names no local folder");
+        Check(XDocument.Load(Path.Combine(root, "tests", "Offline", "Offline.csproj")).Descendants("PackageReference")
+                .Single(e => (string?)e.Attribute("Include") == "Kiln.Api").Attribute("Version")!.Value == "0.2.0-dev.32.24",
+            "the offline checks load Kiln.Api 0.2.0-dev.32.24");
+        Check(XDocument.Load(Path.Combine(root, "tests", "LabTest", "LabTest.csproj")).Root!.Attribute("Sdk")!.Value ==
+              "Kiln.Sdk/0.2.0-dev.32.24", "the lab check builds on Kiln.Sdk 0.2.0-dev.32.24");
         var assembly = typeof(MoreFlameAltarsMod).Assembly;
         Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.8",
             "the built mod version is 0.5.8");
@@ -40,8 +52,10 @@ internal static class ReleaseChecks
               (!updates.TryGetProperty("tagPattern", out var tag) || tag.GetString() == "v{version}") &&
               (!updates.TryGetProperty("channel", out var channel) || channel.GetString() == "stable"),
             "the manifest's updates follow the stable GitHub releases of frostdev-ops/more-flame-altars");
-        Check(mod.GetProperty("dependencies").GetProperty("kiln").GetString() == ">=0.2.0-dev.32.14",
-            "the generated manifest enforces the Kiln guard dependency floor");
+        Check(mod.GetProperty("dependencies").GetProperty("kiln").GetString() == ">=0.2.0-dev.32.24",
+            "the generated manifest needs Kiln 0.2.0-dev.32.24 (package support and the base menu guard)");
+        Check(mod.GetProperty("apiVersion").GetString() == "0.2.48" && mod.GetProperty("boot").GetBoolean(),
+            "the generated manifest is for mod API 0.2.48 and keeps the boot phase");
         var changelog = Path.Combine(root, "CHANGELOG.md");
         Check(File.Exists(changelog), "CHANGELOG.md has the 0.5.5 player-facing release notes");
         var notes = File.ReadAllText(changelog);

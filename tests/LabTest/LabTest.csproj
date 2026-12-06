@@ -1,4 +1,4 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.29.18">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.24">
   <!-- A lab check, not part of the mod: [KilnTest] methods that read, in a running server, the game data the mod patched.
        Deploy it with "kiln deploy tests/LabTest" and run it with "kiln test more-flame-altars-labtest", both with the
        lab's name as the server. -->

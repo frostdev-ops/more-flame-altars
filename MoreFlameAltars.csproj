@@ -1,10 +1,11 @@
-<Project Sdk="Kiln.Sdk/0.2.0-dev.31.35">
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.24">
   <!-- More Flame Altars: 16 Flame Altars at every Flame level, optionally more water sources and bigger build areas. One
        boot-time change of the game's balancing table (Mod.OnBoot, a ResourcePatchBlock), and a placement preview.
+       Builds against Kiln 0.2.0-dev.32.24's public SDK feed (nuget.config). Run every dotnet command from this folder:
          dotnet build -t:KilnDeploy -p:KilnServer=<server folder>
-         dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (the zip the launcher's Library imports)
+         dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/      (more-flame-altars-<version>.kiln and its release zip)
        KilnBoot writes "boot": true into the generated kiln.mod.json: the mod's OnBoot runs before the game reads its data.
-       The Kiln.Sdk version above must be one your NuGet feed has (nuget.config): the Kiln release's sdk/ folder. -->
+       A .kiln with "boot" takes part in the start's boot phase as a folder does (Kiln 0.2.0-dev.32.23 or newer). -->
   <PropertyGroup>
     <KilnModId>more-flame-altars</KilnModId>
     <KilnModName>More Flame Altars</KilnModName>
@@ -17,7 +18,7 @@
     <!-- "url" in kiln.mod.json: the Nexus page -->
     <PackageProjectUrl>https://www.nexusmods.com/enshrouded/mods/353</PackageProjectUrl>
     <!-- "updates": the launcher and `kiln updates check` tell players a new version is out (GitHub releases, tag v{version},
-         the zip by its name) -->
+         the zip by its name; since 0.5.8 that zip holds only more-flame-altars-<version>.kiln) -->
     <KilnUpdatesRepository>frostdev-ops/more-flame-altars</KilnUpdatesRepository>
     <KilnUpdatesAsset>more-flame-altars-{version}.zip</KilnUpdatesAsset>
     <KilnSide>both</KilnSide>
@@ -41,20 +42,21 @@
     <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Kiln provides the base menu guard on every player client. -->
-    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.14" />
+    <!-- Kiln provides the base menu guard on every player client (since 0.2.0-dev.32.14). 0.5.8 ships as a .kiln
+         package, which Kiln reads from 0.2.0-dev.32.23; it is built on 0.2.0-dev.32.24 (mod API 0.2.48), the minimum. -->
+    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.24" />
     <!-- lets the analyzers see KilnBoot on early dev.28 SDK builds, which left it out (KILN034); a duplicate is harmless -->
     <!-- where the SDK declares it itself -->
 
     <CompilerVisibleProperty Include="KilnBoot" />
-    <!-- tests/LabTest is its own mod (a lab check), built separately; eml/ is the start-up data version for older Kiln -->
+    <!-- tests/LabTest is its own mod (a lab check), built separately; eml/ is the 0.1.0 start-up data version for older
+         Kiln, kept as source and never in the .kiln -->
     <Compile Remove="tests/**" />
     <None Remove="tests/**" />
     <None Remove="eml/**" />
     <None Remove="dist/**" />
+    <!-- read by Kiln (Symbols.LoadShipped) through the mod's files, in a folder or a .kiln alike -->
     <None Include="sigdb/*.json" CopyToOutputDirectory="PreserveNewest" />
-    <!-- the mod's icon in the Kiln Launcher and Kiln's in-game menu (Kiln 0.2.0-dev.32.2 or newer; older Kiln ignores
-         it): the 31.35 SDK does not copy a root mod-icon.png itself -->
-    <None Include="mod-icon.png" CopyToOutputDirectory="PreserveNewest" />
+    <!-- mod-icon.png beside the project is the mod's icon: the SDK copies it and names it in kiln.mod.json -->
   </ItemGroup>
 </Project>
