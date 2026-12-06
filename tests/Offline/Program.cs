@@ -944,6 +944,7 @@ RunPath("0.5.8 window key and pin key: always reach the mod, refusals in kiln.lo
 RunPath("0.5.8 review: real key callbacks, refused pin presses and window timeout", () => checks += KeyReviewChecks.Run());
 RunPath("0.5.8 review: screen-change and client-tick consume race", () => checks += WindowScreenChecks.Run());
 RunPath("0.5.8 release metadata, update source and player notes", () => checks += ReleaseChecks.Run());
+RunPath("0.5.8 .kiln package and its release zip", () => checks += PackageChecks.Run());
 
 if (failures.Count > 0)
 {
