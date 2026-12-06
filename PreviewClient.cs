@@ -14,7 +14,8 @@
 // altar goes half a metre into the ground and faces along the grid as a hand-placed one does, and a card at the side sets
 // its height (R/F) and facing (Q/E), drawn as a side view and a compass; the last choice is kept in the player's config.
 //
-// Threads: key handlers (window and pad threads) only queue; the client tick (the game's main thread) decides everything
+// Threads: key handlers (window and pad threads) only queue gameplay and log missing-world/player refusals; the client
+// tick (the game's main thread) decides everything
 // and publishes one immutable frame; the render handler (render thread) draws that frame and nothing else of ours.
 // The idea of a placement preview with an inspection view is from "Flame Altar Placement Preview" (Nexus 414); this is
 // our own design and code, made without opening its files.
@@ -86,7 +87,7 @@ public sealed partial class MoreFlameAltarsMod
     private volatile string _pvInspectWhy = "";  // why that reading is not idle, for kiln.log (0.5.8)
     private long _pvInspectAt;
     private volatile bool _pvPinLive;      // the pin keys work now (their Consume): the tick's verdict (0.5.8)
-    private long _pvPinNoteAt;             // the last refused pin press kiln.log told of
+    private long _pvPinNoteAt, _pvPinPadNoteAt;  // last refusal per binding (key callbacks and client tick)
     private (KeyChord Key, KeyChord Pad) _pvPinSaid;  // the pin keys kiln.log last named
     private string _pvLastHeadline = "";
     private bool _pvNoServer;
@@ -204,7 +205,10 @@ public sealed partial class MoreFlameAltarsMod
             TurnRight = K("turn.right", "E", "Pinned altar: turn a quarter to the right"),
             AdjustPad = K("adjust.pad", "Pad:LS", "Pinned altar: the d-pad sets its height and facing, or moves it again (controller)"),
         };
-        SetPinLive(_pvKeys, false);
+        var keys = _pvKeys;
+        keys.Pin.OnPress = () => OnPinKey(false);
+        keys.PinPad.OnPress = () => OnPinKey(true);
+        SetPinLive(keys, false);
         _pvPinSaid = (_pvKeys.Pin.Key, _pvKeys.PinPad.Key);
         Log.Info($"More Flame Altars: the pin keys are {KeyWords(_pvKeys.Pin.Key)} and {KeyWords(_pvKeys.PinPad.Key)} (Kiln menu > Keys > More Flame Altars)");
         _pvListener = KeyInput.Listen(OnPreviewKey, KeyListenFlags.Own | KeyListenFlags.Pointer | KeyListenFlags.Pad);
@@ -358,10 +362,9 @@ public sealed partial class MoreFlameAltarsMod
         var pinPressed = pinKey + pinPad > 0;
         if (pinPressed && !(pinLive && wasLive))
         {
-            if (KeyNoteDue(ref _pvPinNoteAt, now))
-                Log.Info($"More Flame Altars: the pin key ({KeyWords(pinKey > 0 ? keys.Pin.Key : keys.PinPad.Key)}) was pressed, but nothing " +
-                         "opened: " + (pinLive ? "it was pressed just as it started to work (the game had it); press it again"
-                             : PinRefusal(cfg.PlacementPreview, holding, _pvScreen, _window is { Open: true }, () => InspectBusyNow(now), () => InspectMissNow(now))));
+            NotePinRefusals(pinKey, pinPad, now, () => pinLive
+                ? "it was pressed just as it started to work (the game had it); press it again"
+                : PinRefusal(cfg.PlacementPreview, holding, _pvScreen, _window is { Open: true }, () => InspectBusyNow(now), () => InspectMissNow(now)));
             pinPressed = false;
         }
         SetPinnedKeys();
@@ -397,7 +400,11 @@ public sealed partial class MoreFlameAltarsMod
         {
             if (_pin is not null) Unpin(null);
             else if (candidate is { } c) PinAt(c, now);
-            else Hud.Toast("Aim at the ground where the Flame Altar should stand, then pin it.", ToastKind.Info, 3);
+            else
+            {
+                NotePinRefusals(pinKey, pinPad, now, () => "the crosshair has no point to pin; aim at the ground where the Flame Altar should stand");
+                Hud.Toast("Aim at the ground where the Flame Altar should stand, then pin it.", ToastKind.Info, 3);
+            }
         }
         if (_pin is not null) PinnedStep(now, dt);
         SetPinnedKeys();
@@ -517,6 +524,30 @@ public sealed partial class MoreFlameAltarsMod
         if (screen != ScreenKind.InGame) return $"the game shows {ScreenWords(screen)}, and a placed altar's build area opens only in play";
         if (windowOpen) return "the Flame Altars window is open";
         return busy() ?? miss();
+    }
+
+    /// <summary>No client tick runs in the main menu. Only explain missing world/player here; all gameplay stays on the tick.</summary>
+    private void OnPinKey(bool pad)
+    {
+        var why = !Client.InGame ? "no world is running"
+            : Client.LocalPlayer.IsNone ? "your character is not in the world yet" : null;
+        if (why is not null) NotePinRefusal(pad, Environment.TickCount64, () => why);
+    }
+
+    private void NotePinRefusals(int key, int pad, long now, Func<string> why)
+    {
+        string? reason = null;
+        if (key > 0) NotePinRefusal(false, now, () => reason ??= why());
+        if (pad > 0) NotePinRefusal(true, now, () => reason ??= why());
+    }
+
+    /// <summary>Any thread; keyboard and controller notices have independent atomic 2 s limits. Read reasons only if due.</summary>
+    private void NotePinRefusal(bool pad, long now, Func<string> why)
+    {
+        ref var last = ref (pad ? ref _pvPinPadNoteAt : ref _pvPinNoteAt);
+        if (!KeyNoteDue(ref last, now)) return;
+        var key = pad ? _pvKeys!.PinPad : _pvKeys!.Pin;
+        Log.Info($"More Flame Altars: the pin key ({KeyWords(key.Key)}) was pressed, but nothing opened: {why()}");
     }
 
     /// <summary>The pin keys work now (kept from the game) or rest (the game gets them, the tick says why in kiln.log).</summary>

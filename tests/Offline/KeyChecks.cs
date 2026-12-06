@@ -41,6 +41,13 @@ internal static class KeyChecks
         Check(MoreFlameAltarsMod.KeyNoteDue(ref last, 10_000 + MoreFlameAltarsMod.KeyNoteMs), "after 2 s it is told again");
         last = 50_000;
         Check(MoreFlameAltarsMod.KeyNoteDue(ref last, 1_000), "a clock that went back does not silence the key");
+        last = 0;
+        var told = 0;
+        Parallel.For(0, 1000, _ =>
+        {
+            if (MoreFlameAltarsMod.KeyNoteDue(ref last, 60_000)) Interlocked.Increment(ref told);
+        });
+        Check(told == 1 && last == 60_000, "concurrent callbacks and ticks allow just one notice per 2 s");
 
         // ---- the window key binding: on for good, kept from the game only in play
         var mod = OfflineMod();

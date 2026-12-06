@@ -941,6 +941,7 @@ RunPath("the window without the chat", () =>
 
 RunPath("Kiln base-menu guard warning", () => checks += GuardChecks.Run());
 RunPath("0.5.8 window key and pin key: always reach the mod, refusals in kiln.log", () => checks += KeyChecks.Run());
+RunPath("0.5.8 review: real key callbacks, refused pin presses and window timeout", () => checks += KeyReviewChecks.Run());
 RunPath("0.5.8 release metadata, update source and player notes", () => checks += ReleaseChecks.Run());
 
 if (failures.Count > 0)
