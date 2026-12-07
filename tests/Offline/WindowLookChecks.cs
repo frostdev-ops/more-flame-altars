@@ -17,7 +17,16 @@ internal static class WindowLookChecks
     /// (the file, and the start of the statement). None: every window takes MoreFlameAltarsMod.WindowOptions().</summary>
     private static readonly (string File, string StatementStart)[] Reviewed = [];
 
-    private static readonly Regex Creator = new(@"\bUi\.(Window|Screen)\(|\.AddPanel\(|\.AddConfigPage\(");
+    /// <summary>Ui.AddMenuSection: a page in Kiln's menu, drawn in the look around it for a mod made for 0.2.35 or later (it has
+    /// no ClassicLook).</summary>
+    private static readonly Regex Creator = new(@"\bUi\.(Window|Screen)\(|\.AddPanel\(|\.AddConfigPage\(|\.AddMenuSection\(");
+
+    /// <summary>The window's own options (MoreFlameAltarsMod.WindowOptions(), or WindowOptions() inside the class), not
+    /// new UiWindowOptions().</summary>
+    private static readonly Regex OwnOptions = new(@"(?<![\w.])WindowOptions\(\)|\bMoreFlameAltarsMod\.WindowOptions\(\)");
+
+    internal static bool AsksForTheClassicLook(string statement) =>
+        OwnOptions.IsMatch(statement) || statement.Contains("ClassicLook = true", StringComparison.Ordinal);
 
     /// <summary>The mod API a manifest says the mod was built for: kilnBuild.api, else apiVersion (what Kiln's ModApiBuiltFor reads).</summary>
     internal static Version BuiltForApi(string manifest)
@@ -58,6 +67,16 @@ internal static class WindowLookChecks
         Check(BuiltForApi("""{"apiVersion":"0.2.32"}""") == new Version(0, 2, 32), "and apiVersion when there is none");
         Check(BuiltForApi("""{"apiVersion":"0.2.48-dev.1"}""") == new Version(0, 2, 48), "a pre-release counts as its release");
 
+        Check(AsksForTheClassicLook("Ui.Window(\"Flame Altars\", Draw, WindowOptions())") &&
+              AsksForTheClassicLook("Ui.Window(t, Draw, MoreFlameAltarsMod.WindowOptions())") &&
+              AsksForTheClassicLook("Ui.Window(t, Draw, new UiWindowOptions { Width = 580, ClassicLook = true })"),
+            "the guard takes the window's own options or ClassicLook = true");
+        Check(!AsksForTheClassicLook("Ui.Window(t, Draw, new UiWindowOptions())") &&
+              !AsksForTheClassicLook("Ui.Screen(t, Draw, new UiScreenOptions())") &&
+              !AsksForTheClassicLook("Ui.Window(t, Draw, new UiWindowOptions { ClassicLook = false })") &&
+              !AsksForTheClassicLook("Ui.Window(t, Draw)"),
+            "the guard does not take new UiWindowOptions(), ClassicLook = false or no options as the classic look");
+
         var skipped = new[] { "tests", "eml", "bin", "obj", "dist" };
         var creations = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
             .Select(file => (File: Path.GetRelativePath(root, file).Replace('\\', '/'), Text: File.ReadAllText(file)))
@@ -71,8 +90,7 @@ internal static class WindowLookChecks
         var api = BuiltForApi(File.ReadAllText(Path.Combine(root, "bin", configuration, "net10.0", "kiln.mod.json")));
         if (api >= NewLookFrom)
             foreach (var (file, statement) in creations)
-                Check(statement.Contains("WindowOptions()", StringComparison.Ordinal) ||
-                      statement.Contains("ClassicLook = true", StringComparison.Ordinal) ||
+                Check(AsksForTheClassicLook(statement) ||
                       Reviewed.Any(r => r.File == file && statement.StartsWith(r.StatementStart, StringComparison.Ordinal)),
                     $"{file}: built for mod API {api}, this needs UiWindowOptions.ClassicLook (MoreFlameAltarsMod.WindowOptions()) or a review here: {statement}");
         else Check(true, "below mod API 0.2.35 Kiln draws a mod's windows in the classic look anyway");
