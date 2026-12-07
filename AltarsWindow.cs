@@ -50,10 +50,19 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>A press of the window key or the pin key that opens nothing is told in kiln.log at most this often per key.</summary>
     internal const long KeyNoteMs = 2000;
 
+    /// <summary>The window's options. ClassicLook: the window is a fixed 580 x 720 pixels times the display's scale, so it keeps the
+    /// look and the room it had up to 0.5.7. Kiln draws a window of a mod made for mod API 0.2.35 or later in the game look, with
+    /// larger text at the game's UI scale: 0.5.8, built on Kiln 0.2.0-dev.32.24 (API 0.2.48), drew about 1.8 times the text in the
+    /// same space, and its tables were cramped.</summary>
+    internal static UiWindowOptions WindowOptions() =>
+#pragma warning disable KILNX033 // the redesign's option: this window stays as it was
+        new() { StartOpen = false, Width = 580, Height = 720, ClassicLook = true };
+#pragma warning restore KILNX033
+
     private void OpenWindow()
     {
         _booted = SettingIndex.Of(Cfg().Value);
-        _window = Ui.Window("Flame Altars", Draw, new UiWindowOptions { StartOpen = false, Width = 580, Height = 720 });
+        _window = Ui.Window("Flame Altars", Draw, WindowOptions());
         if (!Client.IsDedicatedServer) StartWindowAccess();
     }
 

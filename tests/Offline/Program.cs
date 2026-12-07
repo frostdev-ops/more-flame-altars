@@ -945,6 +945,7 @@ RunPath("0.5.8 review: real key callbacks, refused pin presses and window timeou
 RunPath("0.5.8 review: screen-change and client-tick consume race", () => checks += WindowScreenChecks.Run());
 RunPath("0.5.8 release metadata, update source and player notes", () => checks += ReleaseChecks.Run());
 RunPath("0.5.8 .kiln package and its release zip", () => checks += PackageChecks.Run());
+RunPath("0.5.9 the Flame Altars window in the classic look", () => checks += WindowLookChecks.Run());
 
 if (failures.Count > 0)
 {
