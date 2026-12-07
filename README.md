@@ -395,6 +395,11 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
+0.5.9, offline (`tests/Offline`, 4775 checks): the Flame Altars window asks for Kiln's classic look (it is the only
+window the mod creates), so it keeps the 580 x 720 pixels and the text size it had in 0.5.7. A guard fails for a build
+made for mod API 0.2.35 or later if a window, screen or panel is created without asking for it. **Not seen in a real
+game:** how the window looks on screen. No in-game check was run for 0.5.9.
+
 0.5.8, offline (`tests/Offline`, 4764 checks): the window key and pin keys stay switched on in the mod, but leave the
 game its input in the same situations as before. Checks cover the screen rules, a missed screen change, and a chat
 screen opening while the mod is updating the window key. They also check the reasons for refusing a press: the
