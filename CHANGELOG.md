@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.9
+
+- **The Flame Altars window has its old text size back.** In 0.5.8 the text came out much larger in the same-sized
+  window, so the tables were cramped. It looks and fits as it did in 0.5.7 again. Same window, same contents:
+  nothing was moved or removed.
+- Nothing else changed. Still needs Kiln 0.2.0-dev.32.24 or later, on the server and every player. To update, replace the
+  `.kiln` file with the new one.
+
 ## 0.5.8
 
 - The Flame Altars window key and pin keys (`F5` / right-stick click, unless you changed them) are no longer silently

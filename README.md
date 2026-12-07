@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.8, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
+> **Which version?** This README describes 0.5.9, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
 > file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use **0.5.7**; on Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use
 > **0.5.4**, both from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
@@ -656,6 +656,9 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.9**: the Flame Altars window is drawn in the classic look again, so it has the text size and room it had in
+  0.5.7 (in 0.5.8 its text came out much larger in the same window). Nothing else changed; it still needs Kiln
+  0.2.0-dev.32.24 or later and ships as one `.kiln` file. See [CHANGELOG](CHANGELOG.md).
 - **0.5.8**: the window key and pin keys are no longer silently switched off by the mod. When a press reaches the mod
   but cannot act, `kiln.log` says why, without repeating more than once per key every 2 seconds. The log also names the
   keys you set, and unanswered window requests expire after 10 seconds. The reported problems still need a real-game

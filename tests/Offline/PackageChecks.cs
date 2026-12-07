@@ -2,7 +2,7 @@
 using System.IO.Compression;
 using System.Text.Json;
 
-/// <summary>0.5.8 ships as one .kiln: what KilnPack wrote to dist/ (run it before these checks, README "Development").</summary>
+/// <summary>Since 0.5.8 the mod ships as one .kiln: what KilnPack wrote to dist/ (run it before these checks, README "Development").</summary>
 internal static class PackageChecks
 {
     /// <summary>Every entry of the .kiln: the manifest at its root, the mod's assembly and symbols, its icon, and the
@@ -23,8 +23,8 @@ internal static class PackageChecks
         while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "MoreFlameAltars.csproj"))) repo = repo.Parent;
         Check(repo is not null, "the source worktree is available for package checks");
         var root = repo!.FullName;
-        var kiln = Path.Combine(root, "dist", "more-flame-altars-0.5.8.kiln");
-        Check(File.Exists(kiln), "dist/more-flame-altars-0.5.8.kiln is there (dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ first)");
+        var kiln = Path.Combine(root, "dist", "more-flame-altars-0.5.9.kiln");
+        Check(File.Exists(kiln), "dist/more-flame-altars-0.5.9.kiln is there (dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ first)");
 
         using (var package = ZipFile.OpenRead(kiln))
         {
@@ -38,8 +38,8 @@ internal static class PackageChecks
 
             using var manifest = JsonDocument.Parse(package.GetEntry("kiln.mod.json")!.Open());
             var mod = manifest.RootElement;
-            Check(mod.GetProperty("id").GetString() == "more-flame-altars" && mod.GetProperty("version").GetString() == "0.5.8",
-                "the packed manifest is more-flame-altars 0.5.8, at the package's root");
+            Check(mod.GetProperty("id").GetString() == "more-flame-altars" && mod.GetProperty("version").GetString() == "0.5.9",
+                "the packed manifest is more-flame-altars 0.5.9, at the package's root");
             Check(mod.GetProperty("boot").GetBoolean() && mod.GetProperty("side").GetString() == "both" &&
                   mod.GetProperty("clients").GetString() == "mod" && mod.GetProperty("advanced").GetBoolean(),
                 "the packed manifest keeps the boot phase (the balancing-table patch), both sides, players need it, advanced hooks");
@@ -66,12 +66,12 @@ internal static class PackageChecks
         }
 
         // the release zip (GitHub asset and Nexus file) holds only the .kiln, unchanged
-        var zip = Path.Combine(root, "dist", "more-flame-altars-0.5.8.zip");
-        Check(File.Exists(zip), "dist/more-flame-altars-0.5.8.zip is there");
+        var zip = Path.Combine(root, "dist", "more-flame-altars-0.5.9.zip");
+        Check(File.Exists(zip), "dist/more-flame-altars-0.5.9.zip is there");
         using (var release = ZipFile.OpenRead(zip))
         {
-            Check(release.Entries.Count == 1 && release.Entries[0].FullName == "more-flame-altars-0.5.8.kiln",
-                "the release zip holds only more-flame-altars-0.5.8.kiln");
+            Check(release.Entries.Count == 1 && release.Entries[0].FullName == "more-flame-altars-0.5.9.kiln",
+                "the release zip holds only more-flame-altars-0.5.9.kiln");
             using var inner = new MemoryStream();
             using (var entry = release.Entries[0].Open()) entry.CopyTo(inner);
             Check(inner.ToArray().AsSpan().SequenceEqual(File.ReadAllBytes(kiln)), "the zip's .kiln is dist's .kiln");
