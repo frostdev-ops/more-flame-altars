@@ -93,9 +93,13 @@ internal static class ReleaseChecks
             "0.5.8 says it ships as one .kiln, how to install it, that settings are kept, that an old folder wins, and what older Kiln uses");
         // 0.5.9 (HTR, Wulfhram): the settings windows of 0.2.31 and 0.5.8 grew when Kiln 32.24 drew them in the game look
         var newest059 = notes.Split("## 0.5.9", 2);
-        Check(newest059.Length == 2 && notes.IndexOf("## ", StringComparison.Ordinal) == notes.IndexOf("## 0.5.9", StringComparison.Ordinal) &&
+        // an "## Unreleased" entry may stand above it until the next release names it
+        var released = notes.StartsWith("# Changelog\n\n## Unreleased\n", StringComparison.Ordinal)
+            ? notes.IndexOf("\n## ", notes.IndexOf("## Unreleased", StringComparison.Ordinal), StringComparison.Ordinal) + 1
+            : notes.IndexOf("## ", StringComparison.Ordinal);
+        Check(newest059.Length == 2 && released == notes.IndexOf("## 0.5.9", StringComparison.Ordinal) &&
               notes.IndexOf("## 0.5.9", StringComparison.Ordinal) < notes.IndexOf("## 0.5.8", StringComparison.Ordinal),
-            "the changelog's newest entry is 0.5.9, above 0.5.8");
+            "the changelog's newest released entry is 0.5.9, above 0.5.8");
         var entry059 = string.Join(" ", newest059[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         Check(entry059.Contains("Flame Altars window") && entry059.Contains("0.5.8") && entry059.Contains("0.5.7") &&
               entry059.Contains("0.2.0-dev.32.24") && entry059.Contains("`.kiln`"),

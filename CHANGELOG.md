@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **F5 at a placed Flame Altar now opens its build area in single player and in a world you host.** Since 0.5.6 it
+  only worked when joined to a server: in your own world the crosshair lands on a part of the altar, which has its own
+  id, and the mod only accepted the altar's id. It now goes by where the crosshair is, as it already did on servers. The
+  "F5 · See this altar's build area" hint shows again when you look at an altar.
+- When F5 (or your controller key) at an altar can't open its build area, a short message on the screen now says why
+  and what to do: point the crosshair at the altar itself, or wait until you're out of combat. Away from altars the key
+  stays quiet, and the reason still goes to `kiln.log`.
+- **The view from above now faces the way you were looking**, instead of always having north at the top. Moving the
+  mouse turns your character's own (hidden) aim, and the game's altar under that aim used to move the opposite way on
+  screen when you faced south. Now the mouse moves it left, right, up and down the same way as the arrow keys and
+  `W` `A` `S` `D`. The compass on the side card and the facing arrow turn with the view.
+- Thanks to HadToRegister for both reports.
+
 ## 0.5.9
 
 - **The Flame Altars window has its old text size back.** In 0.5.8 the text came out much larger in the same-sized

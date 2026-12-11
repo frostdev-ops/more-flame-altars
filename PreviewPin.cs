@@ -39,7 +39,11 @@ internal sealed class PinView
     /// <summary>The altar level whose area the zoom fits now (1 to 5), 0 after a wheel zoom.</summary>
     public int ZoomLevel { get; private set; }
 
-    /// <summary>Bumped at every change of the camera (pan, zoom, lens).</summary>
+    /// <summary>The way that is up on the screen (x east, z north): the game camera's way when the view opened
+    /// (<see cref="PreviewGeometry.TopViewUp"/>), north until <see cref="SetUp"/> says.</summary>
+    public Vector3 Up { get; private set; } = Vector3.UnitZ;
+
+    /// <summary>Bumped at every change of the camera (pan, zoom, lens, the way up).</summary>
     public int CameraRevision { get; private set; }
 
     /// <summary>Bumped when the pin's x or z changed: the server is asked for the ground there.</summary>
@@ -77,6 +81,21 @@ internal sealed class PinView
     public double Side(int level) => Math.Max(Sizes[Math.Clamp(level, 1, PreviewGeometry.Levels) - 1].X,
         Sizes[Math.Clamp(level, 1, PreviewGeometry.Levels) - 1].Z);
 
+    /// <summary>The width a level's area takes on the screen turned to <see cref="Up"/>: what the zoom fits.</summary>
+    private double FitSide(int level) => Side(level) * PreviewGeometry.TurnSpread(Up);
+
+    /// <summary>The way up on the screen (y ignored; north when it has no length); a change keeps the zoom step and refits it.</summary>
+    public void SetUp(Vector3 up)
+    {
+        var flat = new Vector2(up.X, up.Z);
+        var u = float.IsFinite(flat.X) && float.IsFinite(flat.Y) && flat.Length() > 1e-4f ? Vector2.Normalize(flat) : Vector2.UnitY;
+        var next = new Vector3(u.X, 0, u.Y);
+        if (Vector3.DistanceSquared(next, Up) < 1e-10f) return;
+        Up = next;
+        if (ZoomLevel > 0) Step(ZoomLevel, absolute: true);
+        else CameraRevision++;
+    }
+
     /// <summary>Zoom to the next (<paramref name="delta"/> 1) or previous (-1) altar level's area; with
     /// <paramref name="absolute"/>, to that level.</summary>
     public void Step(int delta, bool absolute = false)
@@ -84,7 +103,7 @@ internal sealed class PinView
         var from = ZoomLevel > 0 ? ZoomLevel : LevelForHeight();
         var level = Math.Clamp(absolute ? delta : from + delta, 1, PreviewGeometry.Levels);
         ZoomLevel = level;
-        Height = PreviewGeometry.FitHeight(Side(level), _fov, _aspect);
+        Height = PreviewGeometry.FitHeight(FitSide(level), _fov, _aspect);
         CameraRevision++;
     }
 
@@ -93,7 +112,7 @@ internal sealed class PinView
     {
         if (notches == 0) return;
         var h = Height * Math.Pow(PreviewGeometry.WheelStep, notches);
-        var max = PreviewGeometry.FitHeight(Side(PreviewGeometry.Levels), _fov, _aspect) * 1.6;
+        var max = PreviewGeometry.FitHeight(FitSide(PreviewGeometry.Levels), _fov, _aspect) * 1.6;
         Height = Math.Clamp(h, PreviewGeometry.MinHeight, Math.Max(PreviewGeometry.MinHeight, max));
         ZoomLevel = 0;
         CameraRevision++;
@@ -191,7 +210,7 @@ internal sealed class PinView
     private int LevelForHeight()
     {
         for (var level = 1; level <= PreviewGeometry.Levels; level++)
-            if (Height <= PreviewGeometry.FitHeight(Side(level), _fov, _aspect) + 0.01) return level;
+            if (Height <= PreviewGeometry.FitHeight(FitSide(level), _fov, _aspect) + 0.01) return level;
         return PreviewGeometry.Levels;
     }
 }

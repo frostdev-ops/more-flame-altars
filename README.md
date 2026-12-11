@@ -210,6 +210,10 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   a depth or height it does not accept is refused like any other spot. A pinned altar is not snapped to the game's
   half-metre grid, so it can stand up to a quarter metre higher or lower than one placed by hand at the same spot.
   The idea is HadToRegister's.
+- **The view from above faces the way you looked** when you pinned (or opened a placed altar's area), not always
+  north: what was ahead of you is at the top. So the game's own altar under your aim moves with the mouse the way the
+  keys move things on the screen. (0.5.0 to 0.5.9 had north at the top: facing south, the mouse moved it the opposite
+  way.)
 - **Keep your mouse still while pinned:** the view from above is the picture only; the mouse still turns your
   character's own (hidden) aim, and the game judges part of a placement (the spot is valid, nothing in the way, not
   too steep) with what is under that aim. Pan with the arrow keys. On a controller the right stick turns that aim as
@@ -394,6 +398,16 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+Unreleased (after 0.5.9), offline (`tests/Offline`, 4847 checks; one 0.5.8 window-request path fails the same way on
+0.5.9 here): in a world you host, a crosshair hit on a part of an altar (HadToRegister's object 41239, 0.3 m from Flame
+Altar 41238) picks that altar, while a hit naming another altar's own id must still be at that altar, and ground, far
+objects and ties pick none. A refused pin press near an altar gets an on-screen hint (aim at the altar, or out of
+combat; nothing for the controller's lock-on click in combat, nothing away from altars). The view from above has the way
+the player looked at the top, checked with Kiln's own camera projection for seven headings: the mouse turning the
+character's aim left, right and forward moves the game's altar left, right and up on the screen, the same way as the
+move and pan keys, and the zoom still fits an area turned 45 degrees; 0.5.9's north-up view, facing south, moved it the
+opposite way. **Not seen in a real game:** the hint and the turned view on screen.
 
 0.5.9, offline (`tests/Offline`, 4777 checks): the Flame Altars window asks for Kiln's classic look (it is the only
 window the mod creates), so it keeps the 580 x 720 pixels and the text size it had in 0.5.7. A guard fails for a build

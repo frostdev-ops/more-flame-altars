@@ -188,6 +188,45 @@ internal static class PreviewGeometry
     /// <summary>How far the pinned altar may be moved from where it was pinned.</summary>
     internal const double MoveRadius = 16;
 
+    /// <summary>The way that is up on the screen in the view from above (x east, z north, y 0, unit length): the way the
+    /// game's camera looked when the view opened (<paramref name="forward"/>, else <paramref name="headingDegrees"/>),
+    /// north when neither says. The view from above is the picture only: the mouse still turns the character's own
+    /// camera, and the game's own altar under its aim moves with it. 0.5.0 to 0.5.9 had north up, so a player looking
+    /// south saw that altar go east for the mouse to the west and south for the mouse forward (HadToRegister, 12-10),
+    /// against the move and pan keys. With the camera's way up, the mouse and the keys move things the same way on the
+    /// screen.</summary>
+    internal static Vector3 TopViewUp(Vector3 forward, double headingDegrees)
+    {
+        var flat = new Vector2(forward.X, forward.Z);
+        if (float.IsFinite(flat.X) && float.IsFinite(flat.Y) && flat.Length() > 0.05f)
+        {
+            flat = Vector2.Normalize(flat);
+            return new Vector3(flat.X, 0, flat.Y);
+        }
+        if (!double.IsFinite(headingDegrees)) return Vector3.UnitZ;
+        var h = headingDegrees * Math.PI / 180;
+        return new Vector3((float)Math.Sin(h), 0, (float)Math.Cos(h));
+    }
+
+    /// <summary>Where a metre east and a metre north go on the screen (x right, y down) in a view from above whose way up
+    /// is <paramref name="up"/>: for the move and pan keys until a frame measures them.</summary>
+    internal static (Vector2 East, Vector2 North) ScreenAxes(Vector3 up)
+    {
+        var flat = new Vector2(up.X, up.Z);
+        var u = float.IsFinite(flat.X) && float.IsFinite(flat.Y) && flat.Length() > 1e-4f ? Vector2.Normalize(flat) : Vector2.UnitY;
+        // the screen's right is the way up turned a quarter clockwise seen from above: (u.z, -u.x) in x and z
+        return (new Vector2(u.Y, -u.X), new Vector2(-u.X, -u.Y));
+    }
+
+    /// <summary>How much wider than its side a square to the map is on a screen turned so <paramref name="up"/> is up:
+    /// 1 north up (or any quarter), about 1.41 turned 45 degrees (the square's corners then reach the edges).</summary>
+    internal static double TurnSpread(Vector3 up)
+    {
+        var len = Math.Sqrt((double)up.X * up.X + (double)up.Z * up.Z);
+        if (!double.IsFinite(len) || len < 1e-6) return 1;
+        return Math.Abs(up.X) / len + Math.Abs(up.Z) / len;
+    }
+
     /// <summary>Zones farther than this from the asked point (horizontally) are not sent.</summary>
     internal const double ZoneRadius = 600;
 
@@ -683,9 +722,10 @@ internal static class PreviewGeometry
 
     // ------------------------------------------------------------------------------------------- a placed altar's area
 
-    /// <summary>The placed altar at the nearest hit surface. A host also requires the hit entity to be that altar:
-    /// Crosshair's entity can be its second hit, so even an exact id must agree with the surface position. A joined
-    /// game's ids differ; there the nearest altar position decides, but not an ambiguous tie.</summary>
+    /// <summary>The placed altar at the nearest hit surface. A non-zero <paramref name="entity"/> (a host's hit on an altar's
+    /// own object, <see cref="PickEntity"/>) must be that altar: Crosshair's entity can be its second hit, so even an
+    /// exact id must agree with the surface position. Otherwise (a joined game's ids differ; a host's hit on an altar's
+    /// part) the nearest altar position decides, but not an ambiguous tie.</summary>
     internal static PreviewZone? AltarUnder(IReadOnlyList<PreviewZone> zones, WorldPosition hit, uint entity)
     {
         var near = zones.Where(z => (entity == 0 || z.Altar == entity) && Horizontal(z.AltarAt, hit) <= AltarPickMetres &&
@@ -697,10 +737,47 @@ internal static class PreviewGeometry
 
     /// <summary>Only a fresh entity hit within the game's trace reach, never ground beside an altar. The game's trace
     /// supplies the nearest surface, but joined games still match by position, so another nearby prop can qualify.
-    /// Server ids are used only on a host.</summary>
+    /// Server ids are used only on a host, and only when the hit is an altar's own (<see cref="PickEntity"/>).</summary>
     internal static PreviewZone? InspectTarget(IReadOnlyList<PreviewZone> zones, CrosshairHit hit, bool hosting) =>
         hit.IsFresh && hit.IsHit && hit.HasEntity && hit.Distance is >= 0 and <= 31 && hit.Position is { } at
-            ? AltarUnder(zones, at, hosting ? hit.Entity.Value : 0) : null;
+            ? AltarUnder(zones, at, PickEntity(zones, hit, hosting)) : null;
+
+    /// <summary>The entity id <see cref="AltarUnder"/> matches by: on a host the hit's id when it is one of the altars' own
+    /// (it then has to be that altar), else 0 (the position decides, as in a joined game). The crosshair of a hosted game
+    /// lands on the altar's parts, whose ids are not the altar's: HadToRegister's F4 at an altar he had just placed, 12-07,
+    /// hit object 41239, 0.3 m from Flame Altar 41238. 0.5.6 to 0.5.9 took only the altar's own id on a host, so the
+    /// build area of a placed altar never opened in single player or a world you host.</summary>
+    internal static uint PickEntity(IReadOnlyList<PreviewZone> zones, CrosshairHit hit, bool hosting)
+    {
+        if (!hosting || !hit.HasEntity) return 0;
+        var id = hit.Entity.Value;
+        return zones.Any(z => z.Altar == id) ? id : 0;
+    }
+
+    /// <summary>A refused press of the pin key shows a hint on the screen (as well as the kiln.log line) only when the
+    /// crosshair's point is this near (horizontally) a placed altar: the player meant that altar. Elsewhere the key is
+    /// left to the game and other mods without a word on the screen.</summary>
+    internal const double PinHintMetres = 8;
+
+    /// <summary>The nearest altar to <paramref name="at"/>, horizontally, in metres; null when none is known.</summary>
+    internal static double? NearestAltar(IReadOnlyList<PreviewZone>? zones, WorldPosition at)
+    {
+        if (zones is null || zones.Count == 0 || !PreviewWire.Finite(at)) return null;
+        return zones.Min(z => Horizontal(z.AltarAt, at));
+    }
+
+    /// <summary>The hint on the screen for a press of the pin key at a placed altar that opened nothing; null for none.
+    /// <paramref name="nearMetres"/>: how far the crosshair's point is from the nearest altar (null: no altar known);
+    /// <paramref name="busy"/>: why the character is not idle, null when it is; <paramref name="pad"/>: the controller's
+    /// key (the right stick's click is the game's lock-on in combat, so a refused one there says nothing).</summary>
+    internal static string? PinHint(double? nearMetres, string? busy, bool pad, string key)
+    {
+        if (nearMetres is not { } m || m > PinHintMetres) return null;
+        var again = key.Length > 0 ? $", then press {key} again" : "";
+        if (busy is not null)
+            return pad ? null : $"A Flame Altar's build area opens only out of combat, with your character standing still{again}.";
+        return $"Point the crosshair at the Flame Altar itself (within 31 m){again}.";
+    }
 
     /// <summary>Why <see cref="InspectTarget"/> picks no altar, in words for kiln.log (0.5.8): the crosshair, the server's
     /// areas, or the match with an altar. <paramref name="zones"/> null: none recent; <paramref name="noServer"/>: the
@@ -715,7 +792,7 @@ internal static class PreviewGeometry
             return $"the object under the crosshair is {(h.Distance is { } m ? $"{m:0.#} m" : "an unknown distance")} away (31 m at most)";
         if (noServer) return "the server sends no build areas (it needs More Flame Altars too)";
         if (zones is null) return "no recent build areas from the server yet";
-        if (AltarUnder(zones, at, hosting ? h.Entity.Value : 0) is not null) return "the crosshair is on a Flame Altar now";
+        if (AltarUnder(zones, at, PickEntity(zones, h, hosting)) is not null) return "the crosshair is on a Flame Altar now";
         var nearest = zones.OrderBy(z => Horizontal(z.AltarAt, at)).FirstOrDefault();
         if (nearest is null) return "no Flame Altar is near the crosshair";
         var metres = Horizontal(nearest.AltarAt, at);
@@ -725,9 +802,8 @@ internal static class PreviewGeometry
             return $"the nearest Flame Altar is {metres:0.0} m from the crosshair's point (it counts within {AltarPickMetres} m)";
         if (!tall)
             return $"the crosshair's point is {height:+0.0;-0.0} m from the nearest Flame Altar's foot (it counts from -{AltarPickBelow} to +{AltarPickAbove} m)";
-        if (hosting && nearest.Altar != h.Entity.Value)
-            return $"the crosshair is on object {h.Entity.Value}, {metres:0.0} m from Flame Altar {nearest.Altar}: in a world you host only " +
-                   "the altar's own object counts";
+        if (hosting && PickEntity(zones, h, true) is var id and not 0 && nearest.Altar != id)
+            return $"the crosshair is on Flame Altar {id}, but its point is {metres:0.0} m from Flame Altar {nearest.Altar}";
         return "two Flame Altars are as near to the crosshair's point";
     }
 

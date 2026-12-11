@@ -140,9 +140,13 @@ internal static class KeyChecks
         Check(Miss2(hit, true, noServer: true).Contains("needs More Flame Altars"), "a server without the mod");
         Check(Miss2(hit, true, zones: null).Contains("on a Flame Altar now"), "the host's own altar matches (it left before the step)");
         Check(PreviewGeometry.InspectMiss(null, false, hit, true).Contains("no recent build areas"), "no areas yet");
-        var beside = Miss2(hit with { Entity = new EntityId(999) }, true);
-        Check(beside.Contains("object 999") && beside.Contains("Flame Altar 101") && beside.Contains("own object"),
-            "a host's hit on another object at the altar names both ids");
+        // 0.5.10: a host's hit on the altar's part (not the altar's own id) is the altar, by its place (HadToRegister, 12-07)
+        Check(Miss2(hit with { Entity = new EntityId(999) }, true).Contains("on a Flame Altar now"),
+            "a host's hit on another object at the altar matches by place");
+        var second = altar with { Altar = 303, AltarAt = new WorldPosition(40, 10, 0) };
+        var wrong = Miss2(hit with { Entity = new EntityId(303) }, true, [altar, second]);
+        Check(wrong.Contains("Flame Altar 303") && wrong.Contains("Flame Altar 101"),
+            "a host's hit naming another altar's own id away from it names both altars");
         Check(Miss2(hit with { Entity = new EntityId(999) }, false).Contains("on a Flame Altar now"), "a joined game matches by place");
         Check(Miss2(hit with { Position = new WorldPosition(6, 11, 0) }, true).Contains("6.0 m from the crosshair"), "an altar too far aside");
         Check(Miss2(hit with { Position = new WorldPosition(0.5, 20, 0) }, true).Contains("+10.0 m"), "an altar far below the point");

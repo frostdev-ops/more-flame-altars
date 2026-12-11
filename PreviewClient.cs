@@ -365,6 +365,9 @@ public sealed partial class MoreFlameAltarsMod
             NotePinRefusals(pinKey, pinPad, now, () => pinLive
                 ? "it was pressed just as it started to work (the game had it); press it again"
                 : PinRefusal(cfg.PlacementPreview, holding, _pvScreen, _window is { Open: true }, () => InspectBusyNow(now), () => InspectMissNow(now)));
+            // at a placed altar, the screen says it too (0.5.10): a press that did nothing there left the player guessing
+            if (!pinLive && cfg.PlacementPreview && holding != true && _pvScreen == ScreenKind.InGame && _window is not { Open: true })
+                PinHintToast(pinKey > 0, pinPad > 0, now);
             pinPressed = false;
         }
         SetPinnedKeys();
@@ -550,6 +553,33 @@ public sealed partial class MoreFlameAltarsMod
         Log.Info($"More Flame Altars: the pin key ({KeyWords(key.Key)}) was pressed, but nothing opened: {why()}");
     }
 
+    /// <summary>A refused press of the pin key near a placed altar: a toast says what to do (at most one in
+    /// <see cref="KeyNoteMs"/>). Away from altars a press says nothing on the screen (the key is the game's there).</summary>
+    private void PinHintToast(bool key, bool pad, long now)
+    {
+        WorldPosition? at = null;
+        try
+        {
+            if (Crosshair.Available && Crosshair.TryGet(out var hit) && hit.IsHit && hit.Position is { } p) at = p;
+        }
+        catch (Exception e) when (e is KilnUnavailableException or InvalidOperationException or NotSupportedException) { }
+        var d = _pvData;
+        var zones = _pvNoServer || d is null || now - d.At > PinHintZonesMs ? null : d.Zones;
+        var near = at is { } point ? PreviewGeometry.NearestAltar(zones, point) : null;
+        if (near is null) return;
+        var keys = _pvKeys!;
+        var binding = pad && !key ? keys.PinPad : keys.Pin;
+        // a controller button (the right stick's click by default) is the game's lock-on in combat; a key on either row is not
+        var text = PreviewGeometry.PinHint(near, InspectBusyNow(now), binding.Key.IsPad, Key(binding));
+        if (text is null || !KeyNoteDue(ref _pvPinHintAt, now)) return;
+        Hud.Toast(text, ToastKind.Info, 4);
+    }
+
+    /// <summary>The altars a refused press is measured against may be this old: they stand where they stood.</summary>
+    private const long PinHintZonesMs = 30_000;
+
+    private long _pvPinHintAt;
+
     /// <summary>The pin keys work now (kept from the game) or rest (the game gets them, the tick says why in kiln.log).</summary>
     private void SetPinLive(PvKeys keys, bool live)
     {
@@ -620,6 +650,7 @@ public sealed partial class MoreFlameAltarsMod
         _pvAdjust = false;
         _pvProbeAimRev = -1;
         if (TryVisual(out var snap)) _pin.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
+        _pin.SetUp(GameViewUp());  // the view from above keeps the way the player looked (0.5.10)
         _pvPinGen++;
         _pvCamFailed = false;
         _pvCamWhy = null;
@@ -633,9 +664,26 @@ public sealed partial class MoreFlameAltarsMod
         while (_pvActs.TryDequeue(out _)) { }
         foreach (var b in _pvKeys!.Pinned) b.TakePresses();
         _pvArmed.Clear();
-        _pvAxes = null;  // the next frame measures this view's directions
+        _pvAxes = AxesFor(_pin.Up);  // until the next frame measures this view's directions
         _pvChanged = now;
         _pvOffScreenSince = 0;
+    }
+
+    /// <summary>The way the game's camera looks now, as the way up of a view from above (north when Kiln has no camera).</summary>
+    private static Vector3 GameViewUp()
+    {
+        try
+        {
+            var cam = Render.Camera;
+            return cam.Valid ? PreviewGeometry.TopViewUp(cam.Forward, cam.Heading) : Vector3.UnitZ;
+        }
+        catch (KilnUnavailableException) { return Vector3.UnitZ; }
+    }
+
+    private static PvAxes AxesFor(Vector3 up)
+    {
+        var (east, north) = PreviewGeometry.ScreenAxes(up);
+        return new PvAxes(east, north);
     }
 
     private void Unpin(string? why)
@@ -881,6 +929,7 @@ public sealed partial class MoreFlameAltarsMod
         var sizes = _pvData?.Msg.Sizes ?? FallbackSizes();
         var view = new PinView(new WorldPosition(z.Box.CX, z.AltarAt.Y, z.Box.CZ), sizes);
         if (TryVisual(out var snap)) view.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
+        view.SetUp(GameViewUp());  // the way the player looked at it (0.5.10)
         if (z.Level > 1) view.Step(z.Level, absolute: true);  // fitted to its area now
         _pvPlaced = new PvPlaced { Altar = z.Altar, Zone = z, View = view, Opened = now };
         _pvPinGen++;
@@ -891,7 +940,7 @@ public sealed partial class MoreFlameAltarsMod
         while (_pvActs.TryDequeue(out _)) { }
         foreach (var b in _pvKeys!.Pinned) b.TakePresses();
         _pvArmed.Clear();
-        _pvAxes = null;
+        _pvAxes = AxesFor(view.Up);
         _pvChanged = now;
         _pvOffScreenSince = 0;
         Log.Info($"More Flame Altars: the build area of the Flame Altar at {At(z.AltarAt)} from above (level {z.Level}, " +
@@ -1049,7 +1098,7 @@ public sealed partial class MoreFlameAltarsMod
             _pvCamWhy = why;
             return;
         }
-        var pose = CameraPose.LookAt(pin.Camera, pin.Target, Vector3.UnitZ);  // straight down, north up
+        var pose = CameraPose.LookAt(pin.Camera, pin.Target, pin.Up);  // straight down, the way the player looked up (0.5.10)
         var request = new CameraOverride(Path: new CameraPath([new CameraKey(TimeSpan.Zero, pose)]), Duration: TimeSpan.FromSeconds(120),
             Blend: new CameraBlend(TimeSpan.FromSeconds(first ? 0.35 : 0.12), TimeSpan.FromSeconds(0.35)));
         Task<CameraResult> task;
@@ -1522,7 +1571,7 @@ public sealed partial class MoreFlameAltarsMod
     }
 
     /// <summary>A quarter's way on this screen, one pixel long: north, east, south or west as the view shows them (the view
-    /// from above has north up; unmeasured, the same).</summary>
+    /// from above has the player's way up since 0.5.10; unmeasured, north up).</summary>
     private Vector2 QuarterOnScreen(int quarter)
     {
         var axes = _pvAxes;
@@ -1651,6 +1700,16 @@ public sealed partial class MoreFlameAltarsMod
             P(new WorldPosition(f.Origin.X, f.Origin.Y, f.Origin.Z + 1), out var oz))
             _pvAxes = new PvAxes(ox - o, oz - o);
 
+        // the corner at the top right of the screen, whichever way the view is turned: the level's label goes inside it
+        bool TopRight(WorldPosition[] c, out Vector2 px)
+        {
+            px = default;
+            var found = false;
+            foreach (var corner in c)
+                if (P(corner, out var q) && (!found || q.X - q.Y > px.X - px.Y)) (px, found) = (q, true);
+            return found;
+        }
+
         void Rect(WorldPosition[] c, Color col, float th, bool dashed)
         {
             Span<(float A, float B)> dash = stackalloc (float, float)[33];
@@ -1684,7 +1743,7 @@ public sealed partial class MoreFlameAltarsMod
             var corners = PreviewGeometry.Footprint(box, y);
             Rect(corners, col, (first ? 3f : l == f.ZoomLevel ? 2f : 1.2f) * s, dashed: false);
             var side = $"{Math.Max(box.HX, box.HZ) * 2:0} m";
-            if ((first || l == f.ZoomLevel || f.ZoomLevel == 0) && P(corners[2], out var ne))
+            if ((first || l == f.ZoomLevel || f.ZoomLevel == 0) && TopRight(corners, out var ne))
                 e.Draw.Text(ne.X - 4 * s, ne.Y + 4 * s, f.Levels.Length == 1 && f.Placed ? side : $"Level {l} · {side}", col, 13 * s,
                     TextAlign.Right, TextStyle.Outline);
         }
