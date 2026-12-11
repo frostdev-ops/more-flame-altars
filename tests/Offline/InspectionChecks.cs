@@ -18,7 +18,7 @@ internal static class InspectionChecks
         Check(PreviewGeometry.AltarUnder([altar], new WorldPosition(100, 30, 0), 101) is null,
             "an entity id cannot select an altar behind the nearest hit surface");
         Check(PreviewGeometry.AltarUnder([altar], new WorldPosition(0.5, 11, 0), 999) is null,
-            "a hosted game's hit on another entity beside an altar is not the altar");
+            "an id the hit must have (an altar's own, PickEntity) refuses another entity's; since 0.5.10 a host passes only altars' ids");
         Check(!PreviewGeometry.ZonesAllowed(null, at), "no zone scan without a known player position");
         var hit = new CrosshairHit { IsHit = true, Position = new WorldPosition(0.5, 11, 0), Entity = new EntityId(101),
             Distance = 7, Sequence = 1 };

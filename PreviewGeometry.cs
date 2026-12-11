@@ -189,23 +189,27 @@ internal static class PreviewGeometry
     internal const double MoveRadius = 16;
 
     /// <summary>The way that is up on the screen in the view from above (x east, z north, y 0, unit length): the way the
-    /// game's camera looked when the view opened (<paramref name="forward"/>, else <paramref name="headingDegrees"/>),
-    /// north when neither says. The view from above is the picture only: the mouse still turns the character's own
-    /// camera, and the game's own altar under its aim moves with it. 0.5.0 to 0.5.9 had north up, so a player looking
-    /// south saw that altar go east for the mouse to the west and south for the mouse forward (HadToRegister, 12-10),
-    /// against the move and pan keys. With the camera's way up, the mouse and the keys move things the same way on the
-    /// screen.</summary>
-    internal static Vector3 TopViewUp(Vector3 forward, double headingDegrees)
+    /// game's camera looked when the view opened (<paramref name="forward"/>; a camera looking straight down or up says it
+    /// with its own way up, <paramref name="cameraUp"/>), north when neither says or with <see cref="TopViewWay.NorthUp"/>.
+    /// The view from above is the picture only: the mouse still turns the character's own camera, and the game's own altar
+    /// under its aim moves with it. 0.5.0 to 0.5.9 had north up, so a player looking south saw that altar go east for the
+    /// mouse to the west and south for the mouse forward (HadToRegister, 12-10), against the move and pan keys. With the
+    /// camera's way up, the mouse and the keys move things the same way on the screen.</summary>
+    internal static Vector3 TopViewUp(TopViewWay way, Vector3 forward, Vector3 cameraUp)
     {
-        var flat = new Vector2(forward.X, forward.Z);
-        if (float.IsFinite(flat.X) && float.IsFinite(flat.Y) && flat.Length() > 0.05f)
+        if (way == TopViewWay.NorthUp) return Vector3.UnitZ;
+        if (Flat(forward, 0.05f) is { } ahead) return ahead;
+        // straight down, the camera's way up is the way ahead on the screen; straight up, its way down is
+        if (float.IsFinite(forward.Y) && Flat(forward.Y > 0 ? -cameraUp : cameraUp, 0.05f) is { } up) return up;
+        return Vector3.UnitZ;
+
+        static Vector3? Flat(Vector3 v, float min)
         {
-            flat = Vector2.Normalize(flat);
-            return new Vector3(flat.X, 0, flat.Y);
+            var f = new Vector2(v.X, v.Z);
+            if (!float.IsFinite(f.X) || !float.IsFinite(f.Y) || f.Length() <= min) return null;
+            f = Vector2.Normalize(f);
+            return new Vector3(f.X, 0, f.Y);
         }
-        if (!double.IsFinite(headingDegrees)) return Vector3.UnitZ;
-        var h = headingDegrees * Math.PI / 180;
-        return new Vector3((float)Math.Sin(h), 0, (float)Math.Cos(h));
     }
 
     /// <summary>Where a metre east and a metre north go on the screen (x right, y down) in a view from above whose way up
@@ -225,6 +229,23 @@ internal static class PreviewGeometry
         var len = Math.Sqrt((double)up.X * up.X + (double)up.Z * up.Z);
         if (!double.IsFinite(len) || len < 1e-6) return 1;
         return Math.Abs(up.X) / len + Math.Abs(up.Z) / len;
+    }
+
+    /// <summary>Of a level's square on the screen (x right, y down), the corner nearest the screen's top right, where its
+    /// label goes. Turned 45 degrees the top and the right corner tie; within a pixel the higher one wins, so the label
+    /// keeps its corner from frame to frame. False with no corner on the screen.</summary>
+    internal static bool TopRightCorner(ReadOnlySpan<Vector2> corners, out Vector2 px)
+    {
+        px = default;
+        var found = false;
+        foreach (var q in corners)
+        {
+            if (!float.IsFinite(q.X) || !float.IsFinite(q.Y)) continue;
+            var score = q.X - q.Y;
+            var best = px.X - px.Y;
+            if (!found || score > best + 1 || (score > best - 1 && q.Y < px.Y)) (px, found) = (q, true);
+        }
+        return found;
     }
 
     /// <summary>Zones farther than this from the asked point (horizontally) are not sent.</summary>
@@ -774,8 +795,9 @@ internal static class PreviewGeometry
     {
         if (nearMetres is not { } m || m > PinHintMetres) return null;
         var again = key.Length > 0 ? $", then press {key} again" : "";
+        // the gate's states (InspectStates) are combat's, death and spawning: moving or sprinting is fine
         if (busy is not null)
-            return pad ? null : $"A Flame Altar's build area opens only out of combat, with your character standing still{again}.";
+            return pad ? null : $"A Flame Altar's build area opens only out of combat{again}.";
         return $"Point the crosshair at the Flame Altar itself (within 31 m){again}.";
     }
 
@@ -803,7 +825,8 @@ internal static class PreviewGeometry
         if (!tall)
             return $"the crosshair's point is {height:+0.0;-0.0} m from the nearest Flame Altar's foot (it counts from -{AltarPickBelow} to +{AltarPickAbove} m)";
         if (hosting && PickEntity(zones, h, true) is var id and not 0 && nearest.Altar != id)
-            return $"the crosshair is on Flame Altar {id}, but its point is {metres:0.0} m from Flame Altar {nearest.Altar}";
+            return $"the crosshair is on Flame Altar {id}, but its point is {Horizontal(zones.First(z => z.Altar == id).AltarAt, at):0.0} m " +
+                   $"from that altar's foot and {metres:0.0} m from Flame Altar {nearest.Altar}";
         return "two Flame Altars are as near to the crosshair's point";
     }
 
@@ -912,4 +935,14 @@ public enum AltarFacing : byte
     East = 2,
     South = 3,
     West = 4,
+}
+
+/// <summary>Which way is up on the screen in the view from above (the topView setting, 0.5.10): the way you were looking
+/// when it opened, so the mouse and the keys move things the same way on the screen, or north as up to 0.5.9.</summary>
+public enum TopViewWay : byte
+{
+    /// <summary>What was ahead of you is at the top.</summary>
+    FaceUp = 0,
+    /// <summary>North is at the top, whichever way you looked (as up to 0.5.9).</summary>
+    NorthUp = 1,
 }

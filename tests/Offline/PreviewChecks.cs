@@ -379,6 +379,7 @@ internal static class PreviewChecks
         // ---- the preview's settings: each player's own, never on the window's wire
         var settings = new MoreFlameAltars.Settings();
         Check(settings.PlacementPreview && settings.PreviewOutlines, "the preview and its outlines are on by default");
+        Check(settings.TopView == TopViewWay.FaceUp, "the view from above faces the player's way by default (0.5.10)");
         Check(SettingIndex.WireCount == 7 && SettingIndex.Count == 8 && SettingIndex.Paths[SettingIndex.PlaceReach] == "placeReach" &&
               !SettingIndex.Paths.Contains("placementPreview") && !SettingIndex.Paths.Contains("previewOutlines"),
             "the /altars window's messages carry the seven settings of 0.4.x in place, placeReach after them, never the preview's");

@@ -113,7 +113,13 @@ internal static class KeyReviewChecks
             Call("AskWindow");
             var pending = (IEnumerable)typeof(ModContext).GetField("Pending", hidden)!.GetValue(context)!;
             var queued = pending.Cast<Action>().Last().Target!;
-            var request = queued.GetType().GetFields(hidden | BindingFlags.Public).Select(f => f.GetValue(queued)).OfType<AltarsRequest>().Single();
+            // a Debug build keeps the request in an outer closure the lambda's closure links to; Release merges them
+            static IEnumerable<object?> Captured(object? closure, int depth) =>
+                closure is null || depth > 3 ? [] : closure.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+                    .Select(f => f.GetValue(closure))
+                    .SelectMany(v => v is not null && v.GetType().IsDefined(typeof(CompilerGeneratedAttribute), false)
+                        ? Captured(v, depth + 1) : [v]);
+            var request = Captured(queued, 0).OfType<AltarsRequest>().Single();
             Check(!request.OpensWindow, "a key ask leaves opening to the client's expiring pending ask, not the server's unconditional Open bit");
             var asked = Environment.TickCount64 - 5000;
             Set("_openAskedAt", asked);

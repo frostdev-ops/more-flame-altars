@@ -36,6 +36,26 @@ internal static class F5MouseChecks
         Check(PreviewGeometry.InspectTarget([altar], part with { Position = new WorldPosition(foot.X + 3.2, foot.Y + 1, foot.Z) }, true) is null,
             "a host's hit on another object 3.2 m away is not the altar");
         Check(PreviewGeometry.InspectTarget([altar], part with { Entity = default }, true) is null, "the ground beside it is not the altar");
+        var away = PreviewGeometry.InspectMiss([altar, far], false, part with { Entity = new EntityId(50000) }, true);
+        Check(away.Contains("Flame Altar 50000") && away.Contains("59.7 m from that altar's foot") && away.Contains("0.3 m from Flame Altar 41238"),
+            "kiln.log names the altar the id says, how far its foot is, and the altar the point is at");
+        // another player's altar: the server's zones are every altar near, whoever placed it; a host now opens it as a
+        // joined game always did (by place), and its own id works too
+        var theirs = altar with { Altar = 61000, AltarAt = new WorldPosition(foot.X + 200, foot.Y, foot.Z) };
+        var theirPart = part with { Position = new WorldPosition(theirs.AltarAt.X - 0.4, foot.Y + 1, foot.Z), Entity = new EntityId(61001) };
+        Check(PreviewGeometry.InspectTarget([altar, theirs], theirPart, true) == theirs &&
+              PreviewGeometry.InspectTarget([altar, theirs], theirPart, false) == theirs &&
+              PreviewGeometry.InspectTarget([altar, theirs], theirPart with { Entity = new EntityId(61000) }, true) == theirs,
+            "another player's altar opens the same way on a host as joined");
+        // exactly between two altars: a part's id names neither, so the place cannot pick (host and joined alike); an
+        // altar's own id still can
+        var mid = part with { Position = new WorldPosition(foot.X + 0.3, foot.Y + 1, foot.Z) };
+        var twinAt = altar with { Altar = 41300, AltarAt = new WorldPosition(foot.X + 0.6, foot.Y, foot.Z) };
+        Check(PreviewGeometry.InspectTarget([altar, twinAt], mid, false) is null, "a joined game's hit exactly between two altars is ambiguous");
+        Check(PreviewGeometry.InspectTarget([altar, twinAt], mid with { Entity = new EntityId(41300) }, true) == twinAt,
+            "a host's hit on one of two equidistant altars' own ids picks that one");
+        Check(PreviewGeometry.InspectMiss([altar, twinAt], false, mid, true).Contains("two Flame Altars are as near"),
+            "kiln.log says why a tie opens nothing");
         var twin = altar with { Altar = 41300, AltarAt = new WorldPosition(foot.X + 0.6, foot.Y, foot.Z) };
         Check(PreviewGeometry.InspectTarget([altar, twin], part, true) is null, "a host's part between two equidistant altars is ambiguous");
         // the whole gate, as the tick reads it: in play, idle, nothing open, and now an altar under the crosshair
@@ -52,16 +72,37 @@ internal static class F5MouseChecks
         var aim = PreviewGeometry.PinHint(3, null, false, "F5");
         Check(aim is not null && aim.Contains("Flame Altar itself") && aim.Contains("F5"), "near an altar, missed: aim at the altar");
         var combat = PreviewGeometry.PinHint(3, "your character is not idle (InCombat)", false, "F5");
-        Check(combat is not null && combat.Contains("combat"), "near an altar in combat: says why");
+        Check(combat is not null && combat.Contains("combat") && !combat.Contains("standing still"),
+            "near an altar in combat: says why (moving is fine: the gate is combat's states only)");
         Check(PreviewGeometry.PinHint(3, "your character is not idle (InCombat)", true, "RS") is null,
             "the controller's right-stick click in combat is the game's lock-on: no hint");
         Check(PreviewGeometry.PinHint(3, null, true, "RS") is { } padAim && padAim.Contains("RS"), "a controller press names its key");
         Check(PreviewGeometry.PinHint(3, null, false, "") is { } noKey && !noKey.Contains("press  again"), "no key name: no empty words");
 
+        // the hint is rate-limited past its own time on the screen: pressing again and again never stacks toasts
+        long hintAt = 0;
+        Check(MoreFlameAltarsMod.PinHintDue(ref hintAt, 10_000) && !MoreFlameAltarsMod.PinHintDue(ref hintAt, 10_500) &&
+              !MoreFlameAltarsMod.PinHintDue(ref hintAt, 10_000 + MoreFlameAltarsMod.PinHintMs - 1) &&
+              MoreFlameAltarsMod.PinHintDue(ref hintAt, 10_000 + MoreFlameAltarsMod.PinHintMs),
+            "one hint in 8 s");
+        Check(MoreFlameAltarsMod.PinHintMs > MoreFlameAltarsMod.PinHintToastSeconds * 1000L, "a hint is gone before the next may come");
+        Check(MoreFlameAltarsMod.InspectBusy(_ => true)!.StartsWith(MoreFlameAltarsMod.NotIdle, StringComparison.Ordinal) &&
+              MoreFlameAltarsMod.InspectBusy(_ => null)!.StartsWith(MoreFlameAltarsMod.NotIdle, StringComparison.Ordinal),
+            "a reading of the character's state (known or unknown states) is what the combat hint answers");
+
         // ---------------------------------------------------------------- 2. the mouse and the keys in the view from above
-        Check(PreviewGeometry.TopViewUp(new Vector3(0, -1, 0), 90) is var down && Math.Abs(down.X - 1) < 1e-6 && Math.Abs(down.Z) < 1e-6,
-            "looking straight down: the heading says the way");
-        Check(PreviewGeometry.TopViewUp(new Vector3(float.NaN, 0, 0), double.NaN) == Vector3.UnitZ, "nothing known: north up");
+        var face = TopViewWay.FaceUp;
+        Check(PreviewGeometry.TopViewUp(face, new Vector3(0, -1, 0), Vector3.UnitX) is var down && Math.Abs(down.X - 1) < 1e-6 && Math.Abs(down.Z) < 1e-6,
+            "looking straight down: the camera's own way up says the way ahead");
+        Check(PreviewGeometry.TopViewUp(face, new Vector3(0, 1, 0), Vector3.UnitX) is var up && Math.Abs(up.X + 1) < 1e-6,
+            "looking straight up: the camera's way down is ahead");
+        Check(PreviewGeometry.TopViewUp(face, new Vector3(float.NaN, 0, 0), new Vector3(float.NaN, 0, 0)) == Vector3.UnitZ, "nothing known: north up");
+        Check(PreviewGeometry.TopViewUp(TopViewWay.NorthUp, -Vector3.UnitZ, Vector3.UnitY) == Vector3.UnitZ, "the topView setting NorthUp: north up, as 0.5.9");
+        // a camera already looking straight down (the view from above, still blending out) keeps its way up
+        var downPose = CameraPose.LookAt(new WorldPosition(0, 100, 0), new WorldPosition(0, 0, 0), -Vector3.UnitX);
+        var downCam = new RenderCamera(downPose.Position, downPose.Rotation, 1);
+        Check(Vector3.Distance(PreviewGeometry.TopViewUp(face, downCam.Forward, downCam.Up), -Vector3.UnitX) < 1e-3f,
+            "a camera looking straight down gives its own way up, not a heading of noise");
         Check(Math.Abs(PreviewGeometry.TurnSpread(Vector3.UnitZ) - 1) < 1e-9 && Math.Abs(PreviewGeometry.TurnSpread(Vector3.UnitX) - 1) < 1e-9,
             "a quarter turn: a square stays as wide");
         Check(Math.Abs(PreviewGeometry.TurnSpread(Vector3.Normalize(new Vector3(1, 0, 1))) - Math.Sqrt(2)) < 1e-6, "45 degrees: a square's diagonal");
@@ -74,7 +115,9 @@ internal static class F5MouseChecks
             var flat = new Vector3((float)Math.Sin(h), 0, (float)Math.Cos(h));
             var forward = Vector3.Normalize(flat + new Vector3(0, -0.35f, 0));  // the game's camera looks a little down
             var view = new PinView(origin, PreviewGeometry.GameSizes);
-            view.SetUp(PreviewGeometry.TopViewUp(forward, heading));
+            var camUp = Vector3.Normalize(Vector3.Cross(Vector3.Cross(forward, Vector3.UnitY), forward));
+            if (camUp.Y < 0) camUp = -camUp;
+            view.SetUp(PreviewGeometry.TopViewUp(face, forward, camUp));
             Check(Vector3.Distance(view.Up, flat) < 1e-4f, $"{heading}: the view's way up is the way the player looked");
             var snap = Snapshot(view.Camera, view.Target, view.Up);
             Vector2 Px(WorldPosition p) => snap.Project(p, Vector2.Zero, size).Pixel ?? new Vector2(float.NaN);
@@ -131,6 +174,30 @@ internal static class F5MouseChecks
         var quarter = new PinView(origin, PreviewGeometry.GameSizes);
         quarter.SetUp(-Vector3.UnitX);
         Check(Math.Abs(quarter.Height - straight.Height) < 1e-9, "a quarter turn keeps the zoom");
+        var wheeled = new PinView(origin, PreviewGeometry.GameSizes);
+        wheeled.Wheel(-2);
+        var wheeledHeight = wheeled.Height;
+        wheeled.SetUp(Vector3.Normalize(new Vector3(1, 0, 1)));
+        Check(wheeled.ZoomLevel == 0 && Math.Abs(wheeled.Height - wheeledHeight) < 1e-9, "a wheel zoom is kept when the way up changes");
+        var same = new PinView(origin, PreviewGeometry.GameSizes);
+        var sameRev = same.CameraRevision;
+        same.SetUp(new Vector3(0, 5, 2));
+        Check(same.CameraRevision == sameRev && same.Up == Vector3.UnitZ, "north again (any length, y ignored) changes nothing");
+        // each level's area is fitted turned: the top level fits too, and the wheel's farthest still shows it
+        var top = new PinView(origin, PreviewGeometry.GameSizes);
+        top.SetUp(Vector3.Normalize(new Vector3(1, 0, 1)));
+        top.Step(PreviewGeometry.Levels, absolute: true);
+        var topStraight = new PinView(origin, PreviewGeometry.GameSizes);
+        topStraight.Step(PreviewGeometry.Levels, absolute: true);
+        Check(top.Height > topStraight.Height * 1.3 && top.Height < PreviewGeometry.MaxHeight,
+            "turned 45 degrees, the top level's area fits with its corners in");
+
+        // the level labels: the corner at the screen's top right, a turned square's top corner when two tie
+        Check(PreviewGeometry.TopRightCorner([new(100, 100), new(300, 100), new(300, 300), new(100, 300)], out var tr) && tr == new Vector2(300, 100),
+            "north up: the north-east corner, as 0.5.9");
+        Check(PreviewGeometry.TopRightCorner([new(200, 59), new(341, 200.3f), new(200, 341), new(59, 200)], out var tie) && tie == new Vector2(200, 59),
+            "turned 45 degrees: the top corner, not a jump between two");
+        Check(!PreviewGeometry.TopRightCorner([], out _) && !PreviewGeometry.TopRightCorner([new(float.NaN, 1)], out _), "no corner on the screen: no label");
 
         if (failures.Count > 0) throw new Exception(string.Join("; ", failures));
         return n;

@@ -81,6 +81,11 @@ public sealed class Settings
              "in quarter turns, so the build area stays a square. While pinned, Q and E (controller: LS, then the d-pad) turn " +
              "it, and your last choice is kept here.")]
     public AltarFacing PlaceFacing { get; set; } = AltarFacing.You;
+
+    [Comment("Your game only. Which way is up in the view from above (F5, pinned or at a placed altar): FaceUp puts what " +
+             "was ahead of you at the top, so the mouse moves the game's altar under your aim the same way as the arrow " +
+             "keys and WASD; NorthUp keeps north at the top, as up to 0.5.9. Applies the next time the view opens.")]
+    public TopViewWay TopView { get; set; } = TopViewWay.FaceUp;
 }
 
 /// <summary>Raises the game's lists of Flame Altars and water sources per Flame level (keen::BalancingTable,

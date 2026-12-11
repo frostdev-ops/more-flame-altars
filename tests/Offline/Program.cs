@@ -826,6 +826,13 @@ RunPath("the pin's height and facing are kept", () =>
         var upgraded = Config.Register<ModSettings>(name: "aim-056");
         Check(upgraded.Value.PlaceDepth == 0.5 && upgraded.Value.PlaceFacing == AltarFacing.You && !upgraded.Value.PreviewOutlines,
             "a 0.5.6 config gets the new defaults and keeps its existing settings");
+        // 0.5.10: the view from above's way up, the player's own (a 0.5.9 config gets the turned view)
+        Check(upgraded.Value.TopView == TopViewWay.FaceUp, "a 0.5.9 config gets the view from above facing the player's way");
+        Check(upgraded.TrySet("topView", "northup", out _) && upgraded.Value.TopView == TopViewWay.NorthUp &&
+              MoreFlameAltarsMod.OnlyPreviewSettings(["topView"]) && !SettingIndex.Paths.Contains("topView"),
+            "a player may keep north up; the change applies nothing of the world's numbers and never goes on the window's wire");
+        typeof(Config).GetMethod("Reset", statics)!.Invoke(null, null);
+        Check(Config.Register<ModSettings>(name: "aim-056").Value.TopView == TopViewWay.NorthUp, "north up is kept for the next start");
     }
     finally
     {

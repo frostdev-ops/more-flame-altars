@@ -463,8 +463,12 @@ public sealed partial class MoreFlameAltarsMod
             var on = check(state);
             if (on != false) busy.Add(on is null ? $"{state} unknown" : state.ToString());
         }
-        return busy.Count == 0 ? null : "your character is not idle (" + string.Join(", ", busy) + ")";
+        return busy.Count == 0 ? null : NotIdle + " (" + string.Join(", ", busy) + ")";
     }
+
+    /// <summary>The start of <see cref="InspectBusy"/>'s words: a reading of the character's state said "not idle" (unlike
+    /// a reading that is missing, old or unreadable).</summary>
+    internal const string NotIdle = "your character is not idle";
 
     /// <summary>A host's reading from its own server part counts this long (it is asked every 250 ms).</summary>
     internal const long InspectFreshMs = 500;
@@ -484,7 +488,7 @@ public sealed partial class MoreFlameAltarsMod
             if (_pvInspectAt == 0) return "this game's own server part has not said yet whether your character is idle";
             if (now - _pvInspectAt > InspectFreshMs)
                 return $"this game's own server part last said whether your character is idle {now - _pvInspectAt} ms ago (it counts for {InspectFreshMs} ms)";
-            return _pvInspectIdle ? null : _pvInspectWhy is { Length: > 0 } why ? why : "your character is not idle";
+            return _pvInspectIdle ? null : _pvInspectWhy is { Length: > 0 } why ? why : NotIdle;
         }
         try
         {
@@ -554,7 +558,8 @@ public sealed partial class MoreFlameAltarsMod
     }
 
     /// <summary>A refused press of the pin key near a placed altar: a toast says what to do (at most one in
-    /// <see cref="KeyNoteMs"/>). Away from altars a press says nothing on the screen (the key is the game's there).</summary>
+    /// <see cref="PinHintMs"/>). Away from altars a press says nothing on the screen (the key is the game's there), nor while
+    /// the character's state is not known (a moment's gap in the reading: kiln.log says it).</summary>
     private void PinHintToast(bool key, bool pad, long now)
     {
         WorldPosition? at = null;
@@ -567,16 +572,31 @@ public sealed partial class MoreFlameAltarsMod
         var zones = _pvNoServer || d is null || now - d.At > PinHintZonesMs ? null : d.Zones;
         var near = at is { } point ? PreviewGeometry.NearestAltar(zones, point) : null;
         if (near is null) return;
+        var busy = InspectBusyNow(now);
+        if (busy is not null && !busy.StartsWith(NotIdle, StringComparison.Ordinal)) return;
         var keys = _pvKeys!;
         var binding = pad && !key ? keys.PinPad : keys.Pin;
         // a controller button (the right stick's click by default) is the game's lock-on in combat; a key on either row is not
-        var text = PreviewGeometry.PinHint(near, InspectBusyNow(now), binding.Key.IsPad, Key(binding));
-        if (text is null || !KeyNoteDue(ref _pvPinHintAt, now)) return;
-        Hud.Toast(text, ToastKind.Info, 4);
+        var text = PreviewGeometry.PinHint(near, busy, binding.Key.IsPad, Key(binding));
+        if (text is null || !PinHintDue(ref _pvPinHintAt, now)) return;
+        Hud.Toast(text, ToastKind.Info, PinHintToastSeconds);
     }
 
     /// <summary>The altars a refused press is measured against may be this old: they stand where they stood.</summary>
     private const long PinHintZonesMs = 30_000;
+
+    /// <summary>How long the hint stays on the screen, and at most one hint in <see cref="PinHintMs"/> (longer, so a player
+    /// pressing again and again never stacks them).</summary>
+    internal const int PinHintToastSeconds = 4;
+    internal const long PinHintMs = 8_000;
+
+    /// <summary>Whether the hint may show now (at most one in <see cref="PinHintMs"/>; the client tick only).</summary>
+    internal static bool PinHintDue(ref long last, long now)
+    {
+        if (last != 0 && now - last is >= 0 and < PinHintMs) return false;
+        last = now;
+        return true;
+    }
 
     private long _pvPinHintAt;
 
@@ -650,7 +670,7 @@ public sealed partial class MoreFlameAltarsMod
         _pvAdjust = false;
         _pvProbeAimRev = -1;
         if (TryVisual(out var snap)) _pin.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
-        _pin.SetUp(GameViewUp());  // the view from above keeps the way the player looked (0.5.10)
+        _pin.SetUp(GameViewUp(cfg.TopView));  // the view from above keeps the way the player looked (0.5.10)
         _pvPinGen++;
         _pvCamFailed = false;
         _pvCamWhy = null;
@@ -669,13 +689,15 @@ public sealed partial class MoreFlameAltarsMod
         _pvOffScreenSince = 0;
     }
 
-    /// <summary>The way the game's camera looks now, as the way up of a view from above (north when Kiln has no camera).</summary>
-    private static Vector3 GameViewUp()
+    /// <summary>The way the game's camera looks now, as the way up of a view from above (north with the topView setting
+    /// NorthUp, or when Kiln has no camera).</summary>
+    private static Vector3 GameViewUp(TopViewWay way)
     {
+        if (way == TopViewWay.NorthUp) return Vector3.UnitZ;
         try
         {
             var cam = Render.Camera;
-            return cam.Valid ? PreviewGeometry.TopViewUp(cam.Forward, cam.Heading) : Vector3.UnitZ;
+            return cam.Valid ? PreviewGeometry.TopViewUp(way, cam.Forward, cam.Up) : Vector3.UnitZ;
         }
         catch (KilnUnavailableException) { return Vector3.UnitZ; }
     }
@@ -929,7 +951,7 @@ public sealed partial class MoreFlameAltarsMod
         var sizes = _pvData?.Msg.Sizes ?? FallbackSizes();
         var view = new PinView(new WorldPosition(z.Box.CX, z.AltarAt.Y, z.Box.CZ), sizes);
         if (TryVisual(out var snap)) view.SetLens(snap.FieldOfViewDegrees, snap.AspectRatio);
-        view.SetUp(GameViewUp());  // the way the player looked at it (0.5.10)
+        view.SetUp(GameViewUp(Cfg().Value.TopView));  // the way the player looked at it (0.5.10)
         if (z.Level > 1) view.Step(z.Level, absolute: true);  // fitted to its area now
         _pvPlaced = new PvPlaced { Altar = z.Altar, Zone = z, View = view, Opened = now };
         _pvPinGen++;
@@ -1538,9 +1560,9 @@ public sealed partial class MoreFlameAltarsMod
         return true;
     }
 
-    /// <summary>The preview's own settings (each player's own; a server ignores them): the switches, and the pin's height and
-    /// facing (0.5.7).</summary>
-    internal static readonly string[] PreviewSettings = ["placementPreview", "previewOutlines", "placeDepth", "placeFacing"];
+    /// <summary>The preview's own settings (each player's own; a server ignores them): the switches, the pin's height and
+    /// facing (0.5.7), and the way up of the view from above (0.5.10).</summary>
+    internal static readonly string[] PreviewSettings = ["placementPreview", "previewOutlines", "placeDepth", "placeFacing", "topView"];
 
     /// <summary>A config change that touched only the preview's switches (and at least one): nothing to apply.</summary>
     internal static bool OnlyPreviewSettings(IEnumerable<string> paths)
@@ -1701,13 +1723,14 @@ public sealed partial class MoreFlameAltarsMod
             _pvAxes = new PvAxes(ox - o, oz - o);
 
         // the corner at the top right of the screen, whichever way the view is turned: the level's label goes inside it
+        // (turned 45 degrees, the top and the right corner tie: the top one, every frame, so the label never jumps)
         bool TopRight(WorldPosition[] c, out Vector2 px)
         {
-            px = default;
-            var found = false;
+            Span<Vector2> seen = stackalloc Vector2[4];
+            var count = 0;
             foreach (var corner in c)
-                if (P(corner, out var q) && (!found || q.X - q.Y > px.X - px.Y)) (px, found) = (q, true);
-            return found;
+                if (count < seen.Length && P(corner, out var q)) seen[count++] = q;
+            return PreviewGeometry.TopRightCorner(seen[..count], out px);
         }
 
         void Rect(WorldPosition[] c, Color col, float th, bool dashed)

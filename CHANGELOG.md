@@ -7,12 +7,14 @@
   id, and the mod only accepted the altar's id. It now goes by where the crosshair is, as it already did on servers. The
   "F5 · See this altar's build area" hint shows again when you look at an altar.
 - When F5 (or your controller key) at an altar can't open its build area, a short message on the screen now says why
-  and what to do: point the crosshair at the altar itself, or wait until you're out of combat. Away from altars the key
-  stays quiet, and the reason still goes to `kiln.log`.
+  and what to do: point the crosshair at the altar itself, or wait until you're out of combat. At most one every few
+  seconds; away from altars, and for the controller's lock-on click in combat, the key stays quiet. The reason still
+  goes to `kiln.log`.
 - **The view from above now faces the way you were looking**, instead of always having north at the top. Moving the
   mouse turns your character's own (hidden) aim, and the game's altar under that aim used to move the opposite way on
   screen when you faced south. Now the mouse moves it left, right, up and down the same way as the arrow keys and
-  `W` `A` `S` `D`. The compass on the side card and the facing arrow turn with the view.
+  `W` `A` `S` `D`. The compass on the side card and the facing arrow turn with the view. If you liked north at the top,
+  the new setting `topView` (`FaceUp` or `NorthUp`) keeps it.
 - Thanks to HadToRegister for both reports.
 
 ## 0.5.9
