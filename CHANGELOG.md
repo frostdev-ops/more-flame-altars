@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.10
 
 - **F5 at a placed Flame Altar now opens its build area in single player and in a world you host.** Since 0.5.6 it
   only worked when joined to a server: in your own world the crosshair lands on a part of the altar, which has its own
@@ -16,6 +16,8 @@
   `W` `A` `S` `D`. The compass on the side card and the facing arrow turn with the view. If you liked north at the top,
   the new setting `topView` (`FaceUp` or `NorthUp`) keeps it.
 - Thanks to HadToRegister for both reports.
+- Still needs Kiln 0.2.0-dev.32.24 or later, on the server and every player. To update, replace the `.kiln` file with
+  the new one.
 
 ## 0.5.9
 

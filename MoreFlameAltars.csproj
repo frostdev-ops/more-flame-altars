@@ -9,7 +9,7 @@
   <PropertyGroup>
     <KilnModId>more-flame-altars</KilnModId>
     <KilnModName>More Flame Altars</KilnModName>
-    <Version>0.5.9</Version>
+    <Version>0.5.10</Version>
     <Description>16 Flame Altars at every Flame level, where the game gives a new world 2 and reaches 16 only at Flame level 11. The number is a setting; up to 128 (experimental), optionally as one merged base past 16 zones. Bigger build areas around every altar, up to twice the game's size with each side capped at 239 m. A placement preview: a new altar's build area and whether it would merge with a base, pinned and seen from above; and any placed altar's build area from above.</Description>
     <Authors>Frostdev</Authors>
     <AssemblyName>MoreFlameAltars</AssemblyName>

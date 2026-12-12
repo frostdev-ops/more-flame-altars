@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.9, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
+> **Which version?** This README describes 0.5.10, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
 > file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use **0.5.7**; on Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use
 > **0.5.4**, both from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
@@ -400,7 +400,7 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-Unreleased (after 0.5.9), offline (`tests/Offline`, 4883 checks; the 0.5.8 window-request path that failed in Debug
+0.5.10, offline (`tests/Offline`, 4883 checks; the 0.5.8 window-request path that failed in Debug
 builds since 0.5.8 passes again): in a world you host, a crosshair hit on a part of an altar (HadToRegister's object
 41239, 0.3 m from Flame Altar 41238) picks that altar, another player's altar opens as it does joined, a hit naming
 another altar's own id must still be at that altar, and ground, far objects and ties pick none. A refused pin press near
@@ -679,6 +679,10 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
+- **0.5.10**: F5 at a placed Flame Altar opens its build area in single player and in a world you host too; a short
+  on-screen hint says why when F5 at an altar can't open it; the view from above faces the way you were looking (the
+  mouse and the keys move the altar the same way), with the new `topView` setting (`FaceUp` or `NorthUp`). Still needs
+  Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln` file. See [CHANGELOG](CHANGELOG.md).
 - **0.5.9**: the Flame Altars window is drawn in the classic look again, so it has the text size and room it had in
   0.5.7 (in 0.5.8 its text came out much larger in the same window). Nothing else changed; it still needs Kiln
   0.2.0-dev.32.24 or later and ships as one `.kiln` file. See [CHANGELOG](CHANGELOG.md).

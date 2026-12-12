@@ -19,7 +19,7 @@ internal static class ReleaseChecks
         Check(repo is not null, "the source worktree is available for release checks");
         var root = repo!.FullName;
         var project = XDocument.Load(Path.Combine(root, "MoreFlameAltars.csproj"));
-        Check(project.Descendants("Version").Single().Value == "0.5.9", "the project version is 0.5.9");
+        Check(project.Descendants("Version").Single().Value == "0.5.10", "the project version is 0.5.10");
         Check(project.Descendants("KilnDependency").Single(e => (string?)e.Attribute("Include") == "kiln")
             .Attribute("Version")!.Value == ">=0.2.0-dev.32.24", "the project requires Kiln dev.32.24 or newer");
         // 0.5.8 builds on Kiln 0.2.0-dev.32.24's public SDK feed and ships as a .kiln package
@@ -35,13 +35,13 @@ internal static class ReleaseChecks
         Check(XDocument.Load(Path.Combine(root, "tests", "LabTest", "LabTest.csproj")).Root!.Attribute("Sdk")!.Value ==
               "Kiln.Sdk/0.2.0-dev.32.24", "the lab check builds on Kiln.Sdk 0.2.0-dev.32.24");
         var assembly = typeof(MoreFlameAltarsMod).Assembly;
-        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.9",
-            "the built mod version is 0.5.9");
+        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.10",
+            "the built mod version is 0.5.10");
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "bin", configuration, "net10.0", "kiln.mod.json")));
         var mod = manifest.RootElement;
-        Check(mod.GetProperty("version").GetString() == "0.5.9" && mod.GetProperty("side").GetString() == "both",
-            "the generated manifest is 0.5.9 on both sides");
+        Check(mod.GetProperty("version").GetString() == "0.5.10" && mod.GetProperty("side").GetString() == "both",
+            "the generated manifest is 0.5.10 on both sides");
         // 0.5.6: the launcher can tell players a new version is out (Pawz's suggestion), from the GitHub releases (tag
         // v0.5.6, more-flame-altars-0.5.6.zip, as every release since 0.4.2), and links the Nexus page
         Check(mod.GetProperty("url").GetString() == "https://www.nexusmods.com/enshrouded/mods/353", "the manifest's url is the Nexus page");
@@ -97,13 +97,21 @@ internal static class ReleaseChecks
         var released = notes.StartsWith("# Changelog\n\n## Unreleased\n", StringComparison.Ordinal)
             ? notes.IndexOf("\n## ", notes.IndexOf("## Unreleased", StringComparison.Ordinal), StringComparison.Ordinal) + 1
             : notes.IndexOf("## ", StringComparison.Ordinal);
-        Check(newest059.Length == 2 && released == notes.IndexOf("## 0.5.9", StringComparison.Ordinal) &&
+        Check(newest059.Length == 2 && notes.IndexOf("## 0.5.10", StringComparison.Ordinal) < notes.IndexOf("## 0.5.9", StringComparison.Ordinal) &&
               notes.IndexOf("## 0.5.9", StringComparison.Ordinal) < notes.IndexOf("## 0.5.8", StringComparison.Ordinal),
-            "the changelog's newest released entry is 0.5.9, above 0.5.8");
+            "the changelog's 0.5.9 entry stands below 0.5.10 and above 0.5.8");
         var entry059 = string.Join(" ", newest059[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         Check(entry059.Contains("Flame Altars window") && entry059.Contains("0.5.8") && entry059.Contains("0.5.7") &&
               entry059.Contains("0.2.0-dev.32.24") && entry059.Contains("`.kiln`"),
             "0.5.9 says the Flame Altars window is as it was in 0.5.7 (it changed in 0.5.8), the Kiln floor and how to update");
+        // 0.5.10 (HadToRegister): F5 at a placed altar in a world you host, the hint, the view from above facing your way
+        var newest0510 = notes.Split("## 0.5.10\n", 2);
+        Check(newest0510.Length == 2 && released == notes.IndexOf("## 0.5.10", StringComparison.Ordinal),
+            "the changelog's newest released entry is 0.5.10");
+        var entry0510 = string.Join(" ", newest0510[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Check(entry0510.Contains("HadToRegister") && entry0510.Contains("F5") && entry0510.Contains("`topView`") &&
+              entry0510.Contains("0.2.0-dev.32.24") && entry0510.Contains("`.kiln`"),
+            "0.5.10 credits HadToRegister, names F5 and the topView setting, the Kiln floor and how to update");
         return n;
     }
 }
