@@ -115,8 +115,8 @@ internal static class ReleaseChecks
         var newest0511 = notes.Split("## 0.5.11\n", 2);
         Check(newest0511.Length == 2 && released == notes.IndexOf("## 0.5.11", StringComparison.Ordinal),
             "the changelog's newest released entry is 0.5.11");
-        var entry0511 = newest0511[1].Split("\n## ", 2)[0];
-        Check(entry0511.Contains("HTR") && entry0511.Contains("hint") && entry0511.Contains("0.2.0-dev.32.24") && entry0511.Contains(".kiln"),
+        var entry0511 = string.Join(" ", newest0511[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Check(entry0511.Contains("HTR") && entry0511.Contains("hint") && entry0511.Contains("0.2.0-dev.32.24") && entry0511.Contains("`.kiln`"),
             "0.5.11 credits HTR for larger hints and explains how to update");
         return n;
     }

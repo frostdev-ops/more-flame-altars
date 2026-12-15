@@ -38,8 +38,11 @@ internal static class PackageChecks
 
             using var manifest = JsonDocument.Parse(package.GetEntry("kiln.mod.json")!.Open());
             var mod = manifest.RootElement;
-            Check(mod.GetProperty("id").GetString() == "more-flame-altars" && mod.GetProperty("version").GetString() == "0.5.11",
-                "the packed manifest is more-flame-altars 0.5.11, at the package's root");
+            Check(mod.GetProperty("id").GetString() == "more-flame-altars" &&
+                  mod.GetProperty("name").GetString() == "More Flame Altars" &&
+                  mod.GetProperty("version").GetString() == "0.5.11" &&
+                  mod.GetProperty("license").GetString() == "MIT",
+                "the packed manifest is More Flame Altars 0.5.11 (MIT), at the package's root");
             Check(mod.GetProperty("boot").GetBoolean() && mod.GetProperty("side").GetString() == "both" &&
                   mod.GetProperty("clients").GetString() == "mod" && mod.GetProperty("advanced").GetBoolean(),
                 "the packed manifest keeps the boot phase (the balancing-table patch), both sides, players need it, advanced hooks");
@@ -47,8 +50,15 @@ internal static class PackageChecks
                   mod.GetProperty("dependencies").GetProperty("kiln").GetString() == ">=0.2.0-dev.32.24",
                 "the packed manifest needs mod API 0.2.48 and Kiln 0.2.0-dev.32.24");
             Check(mod.GetProperty("entryAssembly").GetString() == "MoreFlameAltars.dll", "the entry assembly is in the package");
-            Check(mod.GetProperty("updates").GetProperty("asset").GetString() == "more-flame-altars-{version}.zip",
-                "the update check still names the release zip");
+            Check(mod.GetProperty("url").GetString() == "https://www.nexusmods.com/enshrouded/mods/353",
+                "the packed manifest links the Nexus page");
+            var updates = mod.GetProperty("updates");
+            Check(updates.GetProperty("provider").GetString() == "github" &&
+                  updates.GetProperty("repository").GetString() == "frostdev-ops/more-flame-altars" &&
+                  updates.GetProperty("asset").GetString() == "more-flame-altars-{version}.zip" &&
+                  (!updates.TryGetProperty("tagPattern", out var tag) || tag.GetString() == "v{version}") &&
+                  (!updates.TryGetProperty("channel", out var channel) || channel.GetString() == "stable"),
+                "the packed manifest's updates follow the stable GitHub releases of frostdev-ops/more-flame-altars");
 
             // the package is this build: its assembly is the Release build's, byte for byte (deterministic build)
             var built = Path.Combine(root, "bin", "Release", "net10.0", "MoreFlameAltars.dll");

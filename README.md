@@ -153,9 +153,10 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
 - **Where you aim:** the new altar's build area at its first level, as a box around the spot under your crosshair, and
   the build areas of the altars near it as dashed outlines, each with the name you gave its altar (else "Flame Altar"),
   its size, its level and its distance. `Shift+F5` switches the outlines and names (`previewOutlines`).
-- In 0.5.11 the preview uses larger hints and labels. Long lines wrap within the screen. Very long lists of
-  merging bases end in an ellipsis after four lines so the placement check and controls stay visible. The
-  height and facing card moves up when more room is needed. No setting changes are required.
+- **Larger hints (since 0.5.11):** preview and inspection hints, nearby labels and the height and facing card use larger
+  text with no setting changes required. Long lines wrap within the screen, very long lists of merging bases end in an
+  ellipsis (up to four lines for the headline and two for upgrades) so the placement check and controls stay visible,
+  and the height and facing card moves up to leave room for them.
 - **The hint** at the bottom of the screen: "Separate base", "Would merge with LakeShire into one base", "Would join
   LakeShire and Hollow into one base", or "At the edge of LakeShire: may merge" within 1.5 m of touching (the exact
   spot the game snaps to decides). The second line says whether an upgrade would reach another base ("Upgraded to altar
@@ -403,10 +404,13 @@ world's Flame level through `/altars` does change world progress and is saved by
 
 ## What is checked
 
-0.5.11, offline (`tests/Offline`), checks the preview drawings at 1920×1080 and 2560×1440 with
-different UI scales, using simulated text measurements. It covers a long base name, the F5 prompt, placement
-details, controller keys and spacing on the height and facing card. The game's actual fonts, camera and
-overlay still need a check in play.
+0.5.11, offline (`tests/Offline`, 5500 checks): checks the preview and inspection drawings at 1280×720, 1920×1080 and
+2560×1440 across UI scales (including high-DPI capping), using simulated text measurements. It covers long base names,
+both long merge and upgrade lists, the F5 prompt and timed help lifecycle, placed-altar inspection, nearby and level
+labels in both views, keyboard/controller/custom key layouts, wide-font gauge clearance on the height and facing card,
+whitespace and Unicode grapheme wrapping across the 512-unit measurement bound, and the `.kiln` package metadata.
+**Not seen in a real game:** actual font metrics, crowded world labels, camera alignment, contrast and physical
+controller prompts in play.
 
 0.5.10, offline (`tests/Offline`, 4883 checks; the 0.5.8 window-request path that failed in Debug
 builds since 0.5.8 passes again): in a world you host, a crosshair hit on a part of an altar (HadToRegister's object
@@ -687,7 +691,10 @@ too (then capped at 32), and the `/altars` window.
 
 ## Changes
 
-- **0.5.11** enlarges preview and inspection hints, nearby labels and the height and facing card. Thanks to HTR.
+- **0.5.11**: larger placement and inspection hints, including the F5 prompt and help, merge and upgrade details,
+  placement check, nearby labels, key reminders and the height and facing card; long lines wrap and the card moves up
+  to leave room for them. Thanks to HTR for the suggestion. Still needs Kiln 0.2.0-dev.32.24 or later and ships as one
+  `.kiln` file. See [CHANGELOG](CHANGELOG.md).
 - **0.5.10**: F5 at a placed Flame Altar opens its build area in single player and in a world you host too; a short
   on-screen hint says why when F5 at an altar can't open it; the view from above faces the way you were looking (the
   mouse and the keys move the altar the same way), with the new `topView` setting (`FaceUp` or `NorthUp`). Still needs
