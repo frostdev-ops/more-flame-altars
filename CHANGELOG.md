@@ -2,6 +2,9 @@
 
 ## 0.5.11
 
+- The experimental setting for more than 16 altars now warns that empty zones use terrain storage.
+  Check **World Capacity Info > Voxels** before adding more bases. Blocks can disappear before it reaches 100%.
+
 - **Larger placement and inspection hints.** The F5 prompt and help, merge and upgrade details,
   placement check, nearby labels, key reminders and the height and facing card are easier to read.
   Long messages wrap and the card moves up to leave room for them. Thanks to HTR for the suggestion.

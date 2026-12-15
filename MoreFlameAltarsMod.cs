@@ -19,9 +19,11 @@ public sealed class Settings
      Range(0, 127), RequiresRestart]
     public int ExtraAltars { get; set; }
 
-    [Comment("EXPERIMENTAL, may crash your game. Allow more than 16 Flame Altars (up to 128). The game is built for 16 " +
-             "bases; past 16 it was never tested by its makers, and reports say other mods' 'unlimited altars' crash it " +
-             "past about 36. With mergeBases off, altars 17 and up only let you build (no comfort, base chests, survivor " +
+    internal const string VoxelWarning = "Back up your world first. Even empty altar zones use terrain storage. " +
+        "Watch World Capacity Info > Voxels. When space runs low, new blocks can disappear before 100%.";
+
+    [Comment("EXPERIMENTAL, may crash your game. Allow more than 16 Flame Altars (up to 128). " + VoxelWarning +
+             " With mergeBases off, altars 17 and up only let you build (no comfort, base chests, survivor " +
              "beds, animals, journal entry). Every player needs the mod. Your world, your call. While more than 16 altar " +
              "zones are merged into one base, it cannot be switched off while the world runs."),
      RequiresRestart]

@@ -443,9 +443,7 @@ public sealed partial class MoreFlameAltarsMod
             if (beyond)
             {
                 ui.Text(Color.Orange, "Experimental: may crash your game.");
-                ui.TextWrapped("The game is built for 16 bases. Past 16 nobody has tested it in a real game with this " +
-                               "mod, and other mods' \"unlimited altars\" are reported to crash the game past about 36. Back up " +
-                               "your save first. Every player needs the mod.");
+                ui.TextWrapped(Settings.VoxelWarning + " Every player needs the mod.");
                 var merge = edit[SettingIndex.MergeBases] != 0;
                 if (ui.Checkbox("Past 16 altar zones, make all altars one base", ref merge))
                     edit[SettingIndex.MergeBases] = merge ? 1 : 0;

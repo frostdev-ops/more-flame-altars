@@ -270,10 +270,14 @@ shows no outlines (Kiln can't draw shapes on the game's map yet).
 
 ## More than 16 altars (experimental)
 
-**This can crash your game. If you want to try anyway, it is your world and your call:** the mod lets you go up to 128
-and does not stop you below that. Back up your save first. Every player needs the mod (a Kiln client follows the
-server's limit and merge when it joins and when they change; a game without the mod stops at 16). It is off by default
-and only for admins to switch on.
+**Back up your world before raising the limit.** This experimental setting can crash the game. Only admins
+can enable it, and it is off by default. Every player needs the mod. Kiln clients follow the server's limit
+and merge settings when joining and when those settings change.
+
+Even empty altar zones use terrain storage. Check **World Capacity Info > Voxels** while building. When the
+meter is red, the game can run out of space for a new chunk before it reaches 100%. Parts of a newly placed
+wall can disappear. If that happens, stop building and keep your older backups. The setting allows up to
+128 altars, but the space each zone needs depends on the world.
 
 The game is built for 16 bases. Its own code allows at most 16 Flame Altars whatever its table says, and the part of the
 game that runs bases (comfort, crafting from base chests, beds and homes for survivors, animals, the journal's base
@@ -327,8 +331,7 @@ list) keeps 16 zones and 16 bases. With `beyondSixteen` on, the mod lifts the fi
 
 Known risks, plainly:
 
-- Nobody has tested more than 16 altars with this mod in a real game yet (see What is checked). The merge changes the
-  game's base system in memory on the server and on every player's game; a mistake there can crash the game.
+- Merging changes the game's base system on the server and on every player's game. A mistake there can crash the game.
 - Other mods' "unlimited altars" switches are reported to crash the game past about 36 altars. A likely cause is the
   base menus' room for 32 altars per base (fixed for this mod in 0.4.4). Static reading found no overflow in the game's
   zone code up to 255 zones; the parts that iterate altar entities (spawn points, map markers, fast travel) were not
