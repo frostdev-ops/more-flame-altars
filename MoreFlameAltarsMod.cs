@@ -19,8 +19,8 @@ public sealed class Settings
      Range(0, 127), RequiresRestart]
     public int ExtraAltars { get; set; }
 
-    internal const string VoxelWarning = "Back up your world first. Even empty altar zones use terrain storage. " +
-        "Watch World Capacity Info > Voxels. When space runs low, new blocks can disappear before 100%.";
+    internal const string VoxelWarning = "Back up your world before adding more altars. Even empty zones can use terrain storage. " +
+        "Watch World Capacity Info > Voxels. New blocks can disappear before 100%. If they do, stop building and keep older backups.";
 
     [Comment("EXPERIMENTAL, may crash your game. Allow more than 16 Flame Altars (up to 128). " + VoxelWarning +
              " With mergeBases off, altars 17 and up only let you build (no comfort, base chests, survivor " +

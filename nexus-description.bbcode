@@ -41,7 +41,7 @@ buildArea 200 (max)   80 m  160 m  239 m  239 m  239 m[/code]
 
 The [b]experimental[/b] switch [b]beyondSixteen[/b] (off by default, admins only) lifts the limit up to [b]128[/b]. [b]It may crash your game. Back up your world first.[/b] Every player needs the mod.
 
-Even empty altar zones use terrain storage. Watch [b]World Capacity Info > Voxels[/b]. When space runs low, new blocks can disappear before the meter reaches 100%. If that happens, stop building and keep your older backups.
+Even empty altar zones can use terrain storage. Watch [b]World Capacity Info > Voxels[/b]. New blocks can disappear before the meter reaches 100%. If that happens, stop building and keep your older backups.
 
 With [b]mergeBases[/b] (on by default together with beyondSixteen), once your world has more than 16 altar zones, [b]all altars become one base[/b]: every altar gets comfort, base chests, survivor beds and the rest. The price: the journal lists one base, every base chest is shared by all altars, and comfort and beds are one base's. With mergeBases off, altars 17 and up only let you build (no comfort, base chests, beds, animals or journal entry). The merge technique is XHL's ("XHL-Unlimited-Flame-Altars", MIT); our code is our own.
 
@@ -59,7 +59,7 @@ With [b]mergeBases[/b] (on by default together with beyondSixteen), once your wo
 
 [b]Going back to the game's 16 bases:[/b] remove Flame Altars until 16 altar zones or fewer are left, then switch beyondSixteen or mergeBases off. Or stop the server first, then set them off in kiln/config/more-flame-altars.json and start it again (an edit made while the server still runs is set back); in a world you host, close it and switch them off in Kiln's menu. The game then keeps 16 of the altar zones as bases, and the altars past them only let you build.
 
-Known risks: nobody has tested more than 16 altars with this version in a real game yet; past about 43 zones the game's zone message to players gets big, and a player may miss zone updates; a player's game draws at most 32 zone borders at once.[/color][/size][/quote]
+With more than about 43 zones the game sends a large message and players may miss zone updates. The game draws at most 32 zone borders at once.[/color][/size][/quote]
 [line]
 [size=5][b][color=#FF6A1A]Installation instructions[/color][/b][/size]
 [size=3][color=#D4D4D8]This mod needs [url=https://www.nexusmods.com/enshrouded/mods/301][color=#F9C74F]Kiln[/color][/url] [b]0.2.0-dev.32.24 or later[/b] on the server and on every player's game. Both sides read the altar limits, and Kiln provides the base menu guard on each client. Since 0.5.8 the mod is one file, [b]more-flame-altars-<version>.kiln[/b]: the zip in the Files tab holds just that file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use 0.5.7. On Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use 0.5.4. On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use the archived 0.4.4 in the Files tab (no placement preview); on Kiln 0.2.0-dev.28 to 0.2.0-dev.29.17, the archived 0.3.0 (no build area setting).[/color][/size]

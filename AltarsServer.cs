@@ -170,7 +170,9 @@ public sealed partial class MoreFlameAltarsMod
             c.Fail(error);
             return "";
         }
-        return $"{path} = {value}, saved. {ApplyNow()}";
+        var warning = path == SettingIndex.Paths[SettingIndex.BeyondSixteen] && value == 1
+            ? " " + Settings.VoxelWarning : "";
+        return $"{path} = {value}, saved. {ApplyNow()}{warning}";
     }
 
     [Command("altars flame", Description = "Sets the world's Flame level (1 to its maximum)", Permission = CommandPermission.Admin, Node = ManageNode)]

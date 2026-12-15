@@ -274,10 +274,10 @@ shows no outlines (Kiln can't draw shapes on the game's map yet).
 can enable it, and it is off by default. Every player needs the mod. Kiln clients follow the server's limit
 and merge settings when joining and when those settings change.
 
-Even empty altar zones use terrain storage. Check **World Capacity Info > Voxels** while building. When the
-meter is red, the game can run out of space for a new chunk before it reaches 100%. Parts of a newly placed
-wall can disappear. If that happens, stop building and keep your older backups. The setting allows up to
-128 altars, but the space each zone needs depends on the world.
+Even empty altar zones can use terrain storage. Check **World Capacity Info > Voxels** before adding more
+bases. A red meter warns that space is low. It cannot predict whether a particular wall will fit. If new
+blocks disappear, even below 100%, stop building and keep your older backups. The setting allows up to
+128 altars. The space each zone needs depends on the world.
 
 The game is built for 16 bases. Its own code allows at most 16 Flame Altars whatever its table says, and the part of the
 game that runs bases (comfort, crafting from base chests, beds and homes for survivors, animals, the journal's base

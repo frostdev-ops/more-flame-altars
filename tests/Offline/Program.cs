@@ -138,6 +138,12 @@ try
     Check(File.ReadAllText(cfg.FilePath) == before, "invalid boolean must not partially save");
     Check(!Save([12]).Ok, "short settings must be refused");
     Check(!Save([12, 2, 10, 5, 1, 1]).Ok, "settings without buildArea (a 0.3.0 window) must be refused");
+    // The command bypasses the settings window. Check the actual admin reply.
+    string SetBeyond(int value) => (string)Call(mod, "SetCommand", null, "beyondSixteen", value)!;
+    var enabled = SetBeyond(1);
+    Check(enabled.Contains("Back up your world") && enabled.Contains("World Capacity Info > Voxels") &&
+          enabled.Contains("before 100%"), "enabling extra altars by command includes the terrain storage warning");
+    Check(!SetBeyond(0).Contains("World Capacity Info"), "switching extra altars off does not show the warning");
     Check(Save([128, 127, 10, 5, 1, 0, 200]).Ok, "128 altars with beyondSixteen and buildArea 200 must persist");
     Check(Convert.ToInt32(cfg.Entries.First(e => e.Path == "buildArea").FileValue) == 200, "buildArea 200 is in the file");
     Check(Convert.ToInt32(cfg.Entries.First(e => e.Path == "altars").FileValue) == 128 &&
