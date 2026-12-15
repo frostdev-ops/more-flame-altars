@@ -226,6 +226,7 @@ public sealed partial class MoreFlameAltarsMod
         Camera.Changed -= OnPreviewCamera;
         if (_pvLease is { } lease) EndCamera(lease);
         _pvLease = null;
+        _pvPinHint = null;
         _pvFrame = null;
     }
 
@@ -367,19 +368,18 @@ public sealed partial class MoreFlameAltarsMod
                 : PinRefusal(cfg.PlacementPreview, holding, _pvScreen, _window is { Open: true }, () => InspectBusyNow(now), () => InspectMissNow(now)));
             // at a placed altar, the screen says it too (0.5.10): a press that did nothing there left the player guessing
             if (!pinLive && cfg.PlacementPreview && holding != true && _pvScreen == ScreenKind.InGame && _window is not { Open: true })
-                PinHintToast(pinKey > 0, pinPad > 0, now);
+                ExplainPinRefusal(pinKey > 0, pinPad > 0, now);
             pinPressed = false;
         }
         SetPinnedKeys();
         PlacingStep(now);
         if (!show && look is null && _pvPlaced is null)
         {
-            _pvFrame = null;
-            _pvDraw?.Dispose();
-            _pvDraw = null;
+            ShowIdleHint(cfg.PlacementPreview, now);
             while (_pvActs.TryDequeue(out _)) { }
             return;
         }
+        _pvPinHint = null; // aiming at an altar or starting a preview supersedes a refused key press
         _pvDraw ??= Events.On<RenderFrameEvent>(OnPreviewFrame);
         if (!show)
         {
@@ -557,10 +557,10 @@ public sealed partial class MoreFlameAltarsMod
         Log.Info($"More Flame Altars: the pin key ({KeyWords(key.Key)}) was pressed, but nothing opened: {why()}");
     }
 
-    /// <summary>A refused press of the pin key near a placed altar: a toast says what to do (at most one in
+    /// <summary>A refused press of the pin key near a placed altar: a hint says what to do (at most one in
     /// <see cref="PinHintMs"/>). Away from altars a press says nothing on the screen (the key is the game's there), nor while
     /// the character's state is not known (a moment's gap in the reading: kiln.log says it).</summary>
-    private void PinHintToast(bool key, bool pad, long now)
+    private void ExplainPinRefusal(bool key, bool pad, long now)
     {
         WorldPosition? at = null;
         try
@@ -579,7 +579,26 @@ public sealed partial class MoreFlameAltarsMod
         // a controller button (the right stick's click by default) is the game's lock-on in combat; a key on either row is not
         var text = PreviewGeometry.PinHint(near, busy, binding.Key.IsPad, Key(binding));
         if (text is null || !PinHintDue(ref _pvPinHintAt, now)) return;
-        Hud.Toast(text, ToastKind.Info, PinHintToastSeconds);
+        if (Render.Available)
+            _pvPinHint = new PvFrame(false, false, default, [], 0, Neutral, text, "", "", Neutral, "", null, [], false, default, now, Hint: true);
+        else Hud.Toast(text, ToastKind.Info, PinHintToastSeconds);
+    }
+
+    // A missed press can be the only reason to show a hint. It never enables a binding or takes the camera.
+    private PvFrame? _pvPinHint;
+    private void ShowIdleHint(bool enabled, long now)
+    {
+        if (enabled && !_pvDead && _pvScreen == ScreenKind.InGame && _window is not { Open: true } &&
+            _pvPinHint is { } hint && now - hint.Changed is >= 0 and < PinHintToastSeconds * 1000L)
+        {
+            _pvFrame = hint;
+            _pvDraw ??= Events.On<RenderFrameEvent>(OnPreviewFrame);
+            return;
+        }
+        _pvPinHint = null;
+        _pvFrame = null;
+        _pvDraw?.Dispose();
+        _pvDraw = null;
     }
 
     /// <summary>The altars a refused press is measured against may be this old: they stand where they stood.</summary>
@@ -771,6 +790,7 @@ public sealed partial class MoreFlameAltarsMod
             keys.PinPad.TakePresses();
         }
         _pvData = null;
+        _pvPinHint = null;
         _pvFrame = null;
         _pvDraw?.Dispose();
         _pvDraw = null;
@@ -1588,8 +1608,9 @@ public sealed partial class MoreFlameAltarsMod
             if (f.TopDown && TryVisual(out var snap)) DrawTopDown(e, f, snap, t);
             else if (e.World.Ready) DrawInWorld(e, f, t);
         }
-        DrawPanel(e, f, t);
-        if (f.Pinned && !f.Placed && f.AimWords is { Length: 2 } words && f.AimKeys is { } aimKeys) DrawAimCard(e, f, words, aimKeys);
+        var panelTop = DrawPanel(e, f);
+        if (f.Pinned && !f.Placed && f.AimWords is { Length: 2 } words && f.AimKeys is { } aimKeys)
+            DrawAimCard(e, f, words, aimKeys, panelTop);
     }
 
     /// <summary>A quarter's way on this screen, one pixel long: north, east, south or west as the view shows them (the view
@@ -1609,27 +1630,32 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>The pinned altar's height and facing (0.5.7), at the right of the screen: a side view of the altar and the
     /// ground with the height's marks (on the ground, as by hand, 1 m down), and a compass of the four ways it can face,
     /// turned as the view is, the chosen one lit. The keys under it.</summary>
-    private void DrawAimCard(RenderFrameEvent e, PvFrame f, string[] words, string[] aimKeys)
+    private void DrawAimCard(RenderFrameEvent e, PvFrame f, string[] words, string[] aimKeys, float panelTop)
     {
         var d = e.Draw;
-        var s = e.Scale;
         const double above = 3.8, below = 2.4;  // metres of the side view over and under the ground
-        float ppm = 22 * s, gaugeH = (float)((above + below) * ppm), compassR = 30 * s, pad = 14 * s;
+        const float pixelsPerMetre = 34, radius = 30, labelStep = 22, valueStep = 27, keyStep = 23;
+        const float gauge = (float)(above + below) * pixelsPerMetre;
         var keyLines = aimKeys.Where(k => k.Length > 0).ToArray();
-        var width = Math.Max(236 * s, Math.Max(words.Max(w => d.MeasureText(w, 15 * s).Width),
-            keyLines.Length == 0 ? 0 : keyLines.Max(k => d.MeasureText(k, 12 * s).Width)) + 2 * pad);
-        var height = 10 * s + 17 * s + 22 * s + gaugeH + 12 * s + 17 * s + 22 * s + 2 * compassR + 30 * s + keyLines.Length * 15 * s + 8 * s;
+        var units = 10 + 2 * (labelStep + valueStep) + gauge + 12 + 2 * radius + 48 + keyLines.Length * keyStep + 8;
+        // Leave a gap above the bottom panel even after a long merge message or key list wraps.
+        var s = Math.Min(HintScale(e), panelTop / (units + 24));
+        if (s <= 0) return;
+        float ppm = pixelsPerMetre * s, gaugeH = gauge * s, compassR = radius * s, pad = 14 * s;
+        var width = Math.Max(264 * s, Math.Max(words.Max(w => d.MeasureText(w, 20 * s).Width),
+            keyLines.Length == 0 ? 0 : keyLines.Max(k => d.MeasureText(k, 17 * s).Width)) + 2 * pad);
+        var height = units * s;
         var x1 = e.Width - 24 * s;
         var x0 = x1 - width;
-        var y0 = Math.Max(12 * s, e.Height / 2f - height / 2);
+        var y0 = Math.Max(12 * s, Math.Min((e.Height - height) / 2, panelTop - height - 12 * s));
         var lit = f.Adjust ? EdgeTone : SeparateTone;
         d.FillRect(x0, y0, x1, y0 + height, new Color(10, 14, 20, 190), 10 * s);
         d.Rect(x0, y0, x1, y0 + height, f.Adjust ? EdgeTone : Alpha(Neutral, 0.22), (f.Adjust ? 2f : 1f) * s, 10 * s);
         var y = y0 + 10 * s;
-        d.Text(x0 + pad, y, "Height", Alpha(Neutral, 0.7), 13 * s, TextAlign.Left, TextStyle.Shadow);
-        y += 17 * s;
-        d.Text(x0 + pad, y, words[0], lit, 15 * s, TextAlign.Left, TextStyle.Shadow);
-        y += 22 * s;
+        d.Text(x0 + pad, y, "Height", Alpha(Neutral, 0.7), 17 * s, TextAlign.Left, TextStyle.Shadow);
+        y += labelStep * s;
+        d.Text(x0 + pad, y, words[0], lit, 20 * s, TextAlign.Left, TextStyle.Shadow);
+        y += valueStep * s;
 
         // the side view: the altar sunk by the height chosen, the earth over its buried part
         float gx0 = x0 + pad, gx1 = x1 - pad, gy1 = y + gaugeH, ground = y + (float)(above * ppm);
@@ -1646,7 +1672,7 @@ public sealed partial class MoreFlameAltarsMod
             var col = on ? lit : Alpha(Neutral, 0.6);
             d.Line(gx0, my, gx0 + 8 * s, my, col, 1.4f * s);
             var label = mark == 0 ? "ground" : mark == PreviewGeometry.HandSink ? "as by hand" : $"{mark:0.#} m down";
-            d.Text(gx0 + 11 * s, my, label, col, 11 * s, TextAlign.Left, TextStyle.Outline, middle: true);
+            d.Text(gx0 + 11 * s, my, label, col, 15 * s, TextAlign.Left, TextStyle.Outline, middle: true);
         }
         // the altar's foot, where the height is measured
         var half = (float)(1.25 * ppm);
@@ -1655,11 +1681,11 @@ public sealed partial class MoreFlameAltarsMod
         y = gy1 + 12 * s;
 
         // the compass, turned as the view is
-        d.Text(x0 + pad, y, "Facing", Alpha(Neutral, 0.7), 13 * s, TextAlign.Left, TextStyle.Shadow);
-        y += 17 * s;
-        d.Text(x0 + pad, y, words[1], lit, 15 * s, TextAlign.Left, TextStyle.Shadow);
-        y += 22 * s;
-        var c = new Vector2((x0 + x1) / 2, y + compassR + 6 * s);
+        d.Text(x0 + pad, y, "Facing", Alpha(Neutral, 0.7), 17 * s, TextAlign.Left, TextStyle.Shadow);
+        y += labelStep * s;
+        d.Text(x0 + pad, y, words[1], lit, 20 * s, TextAlign.Left, TextStyle.Shadow);
+        y += valueStep * s;
+        var c = new Vector2((x0 + x1) / 2, y + compassR + 22 * s);
         d.Circle(c.X, c.Y, compassR, Alpha(Neutral, 0.28), 1.2f * s, 48);
         for (var q = 0; q < 4; q++)
         {
@@ -1669,16 +1695,16 @@ public sealed partial class MoreFlameAltarsMod
             var tip = c + dir * compassR;
             d.Line(c + dir * (chosen ? 0 : 9 * s), tip - dir * 6 * s, col, (chosen ? 3f : 1.4f) * s);
             d.Arrow(tip, MathF.Atan2(dir.Y, dir.X), (chosen ? 12 : 8) * s, col);
-            var letter = c + dir * (compassR + 11 * s);
-            d.Text(letter.X, letter.Y, "NESW"[q].ToString(), chosen ? lit : Alpha(Neutral, 0.55), 12 * s, TextAlign.Center,
+            var letter = c + dir * (compassR + 13 * s);
+            d.Text(letter.X, letter.Y, "NESW"[q].ToString(), chosen ? lit : Alpha(Neutral, 0.65), 16 * s, TextAlign.Center,
                 TextStyle.Outline, middle: true);
         }
         d.FillCircle(c.X, c.Y, 3 * s, lit);
-        y = c.Y + compassR + 24 * s;
+        y = c.Y + compassR + 26 * s;
         foreach (var line in keyLines)
         {
-            d.Text((x0 + x1) / 2, y, line, Alpha(Neutral, 0.72), 12 * s, TextAlign.Center, TextStyle.Shadow);
-            y += 15 * s;
+            d.Text((x0 + x1) / 2, y, line, Alpha(Neutral, 0.9), 17 * s, TextAlign.Center, TextStyle.Shadow);
+            y += keyStep * s;
         }
     }
 
@@ -1753,7 +1779,7 @@ public sealed partial class MoreFlameAltarsMod
                 if (P(n.AltarAt, out var la))
                 {
                     e.Draw.FillCircle(la.X, la.Y, 3.5f * s, col);
-                    e.Draw.Text(la.X, la.Y + 6 * s, n.Label, col, 14 * s, TextAlign.Center, TextStyle.Outline);
+                    e.Draw.Text(la.X, la.Y + 6 * s, n.Label, col, 18 * HintScale(e), TextAlign.Center, TextStyle.Outline);
                 }
             }
         // the altar's area at each level: the first one (a placed altar's: its level now) bold, the upgrades lighter, the
@@ -1767,7 +1793,7 @@ public sealed partial class MoreFlameAltarsMod
             Rect(corners, col, (first ? 3f : l == f.ZoomLevel ? 2f : 1.2f) * s, dashed: false);
             var side = $"{Math.Max(box.HX, box.HZ) * 2:0} m";
             if ((first || l == f.ZoomLevel || f.ZoomLevel == 0) && TopRight(corners, out var ne))
-                e.Draw.Text(ne.X - 4 * s, ne.Y + 4 * s, f.Levels.Length == 1 && f.Placed ? side : $"Level {l} · {side}", col, 13 * s,
+                e.Draw.Text(ne.X - 4 * s, ne.Y + 4 * s, f.Levels.Length == 1 && f.Placed ? side : $"Level {l} · {side}", col, 17 * HintScale(e),
                     TextAlign.Right, TextStyle.Outline);
         }
         // how far the altar may move, where it was pinned (a placed altar moves not), and the altar itself
@@ -1827,7 +1853,7 @@ public sealed partial class MoreFlameAltarsMod
                     for (var k = 0; k < count; k++) w.Line(Lerp(a, b, dash[k].A), Lerp(a, b, dash[k].B), Alpha(col, 0.85), 1.6f * s);
                     w.Line(new WorldPosition(a.X, n.Box.MinY, a.Z), new WorldPosition(a.X, n.Box.MaxY, a.Z), Alpha(col, 0.35), 1f * s);
                 }
-                w.Label(new WorldPosition(n.AltarAt.X, n.AltarAt.Y + 3, n.AltarAt.Z), n.Label, col, 14 * s);
+                w.Label(new WorldPosition(n.AltarAt.X, n.AltarAt.Y + 3, n.AltarAt.Z), n.Label, col, 18 * HintScale(e));
             }
         if (f.Pinned && !f.Placed)
         {
@@ -1845,19 +1871,64 @@ public sealed partial class MoreFlameAltarsMod
     private static WorldPosition Lerp(WorldPosition a, WorldPosition b, float k) =>
         new(a.X + (b.X - a.X) * k, a.Y + (b.Y - a.Y) * k, a.Z + (b.Z - a.Z) * k);
 
-    /// <summary>The hint at the bottom of the screen: what placing does to the bases, the spot's check when pinned, the keys.</summary>
-    private static void DrawPanel(RenderFrameEvent e, PvFrame f, double t)
+    // DPI can be high on a small display. Keep at least a 1280 x 720 canvas for the two cards.
+    private static float HintScale(RenderFrameEvent e) => Math.Min(e.Scale, Math.Min(e.Width / 1280, e.Height / 720));
+
+    /// <summary>Draw the hint at the bottom and return its top edge for the height and facing card.</summary>
+    private static float DrawPanel(RenderFrameEvent e, PvFrame f)
     {
         var d = e.Draw;
-        var s = e.Scale;
-        var fade = Math.Clamp((Environment.TickCount64 - f.Changed) / 250.0, 0.35, 1);  // a new verdict fades in
-        // the hint at a placed altar is one short line; the preview and the views from above say more
-        var lines = new List<(string Text, Color Color, float Size)> { (f.Headline, f.Hint ? Alpha(Neutral, 0.95) : f.Tone, (f.Hint ? 16 : 21) * s) };
-        if (f.Upgrade.Length > 0) lines.Add((f.Upgrade, Alpha(Neutral, 0.9), 15 * s));
-        if (f.Probe.Length > 0) lines.Add((f.Probe, f.ProbeTone, 15 * s));
-        if (f.Notice is { Length: > 0 } notice) lines.Add((notice, Alpha(EdgeTone, 0.95), 14 * s));
-        if (f.Keys.Length > 0) lines.Add((f.Keys, Alpha(Neutral, 0.7), 13 * s));
-        var width = lines.Max(l => d.MeasureText(l.Text, l.Size).Width) + 36 * s;
+        var s = HintScale(e);
+        if (s <= 0) return 0;
+        var fade = Math.Clamp((Environment.TickCount64 - f.Changed) / 250.0, 0.35, 1);
+        var lines = new List<(string Text, Color Color, float Size)>(5);
+        float maxText = e.Width - 84 * s, widest = 0;
+        void Add(string? text, Color color, float units)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            var size = units * s;
+            text = text.ReplaceLineEndings(" ");
+            for (var row = 1; ; row++)
+            {
+                // Up to 128 names can arrive at once. Only measure a line's worth on the render thread.
+                // The search below stops before the last text element of an incomplete prefix.
+                var part = text.Length > 512 ? text[..512] : text;
+                var w = part.Length == text.Length ? d.MeasureText(part, size).Width : float.PositiveInfinity;
+                if (w <= maxText)
+                {
+                    lines.Add((part, color, size));
+                    widest = Math.Max(widest, w);
+                    return;
+                }
+
+                // A merge can name many bases. Bound its height so the placement verdict and keys stay visible.
+                // Prefer word breaks, but even one 128-byte name can be wider than the screen.
+                var suffix = row == 4 ? "…" : "";
+                var starts = System.Globalization.StringInfo.ParseCombiningCharacters(part);
+                int low = 0, high = starts.Length;
+                while (low + 1 < high)
+                {
+                    var mid = (low + high) / 2;
+                    if (d.MeasureText(part[..starts[mid]] + suffix, size).Width <= maxText) low = mid;
+                    else high = mid;
+                }
+                if (low == 0) return;
+                var split = part.LastIndexOf(' ', starts[low]);
+                if (split <= 0) split = starts[low];
+                part = part[..split] + suffix;
+                lines.Add((part, color, size));
+                widest = Math.Max(widest, d.MeasureText(part, size).Width);
+                if (suffix.Length != 0) return;
+                text = text[split..].TrimStart();
+            }
+        }
+
+        Add(f.Headline, f.Hint ? Alpha(Neutral, 0.95) : f.Tone, f.Hint ? 22 : 26);
+        Add(f.Upgrade, Alpha(Neutral, 0.9), 20);
+        Add(f.Probe, f.ProbeTone, 20);
+        Add(f.Notice, Alpha(EdgeTone, 0.95), 19);
+        Add(f.Keys, Alpha(Neutral, 0.9), 18);
+        var width = widest + 36 * s;
         var height = lines.Sum(l => l.Size * 1.35f) + 20 * s;
         var x0 = e.Width / 2 - width / 2;
         var y0 = e.Height - height - (f.Pinned ? 40 : 120) * s;
@@ -1869,5 +1940,6 @@ public sealed partial class MoreFlameAltarsMod
             d.Text(e.Width / 2, y, text, Alpha(color, fade), size, TextAlign.Center, TextStyle.Shadow);
             y += size * 1.35f;
         }
+        return y0;
     }
 }

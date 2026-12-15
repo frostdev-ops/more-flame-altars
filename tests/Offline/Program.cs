@@ -954,6 +954,7 @@ RunPath("0.5.8 release metadata, update source and player notes", () => checks +
 RunPath("0.5.8 .kiln package and its release zip", () => checks += PackageChecks.Run());
 RunPath("0.5.9 the Flame Altars window in the classic look", () => checks += WindowLookChecks.Run());
 RunPath("0.5.10 F5 at a placed altar in a hosted world, and the mouse in the view from above", () => checks += F5MouseChecks.Run());
+RunPath("0.5.11 placement and inspection hint layout", () => checks += HintChecks.Run());
 
 if (failures.Count > 0)
 {

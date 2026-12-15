@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.11
+
+- **Larger placement and inspection hints.** The F5 prompt and help, merge and upgrade details,
+  placement check, nearby labels, key reminders and the height and facing card are easier to read.
+  Long messages wrap and the card moves up to leave room for them. Thanks to HTR for the suggestion.
+- Still needs Kiln 0.2.0-dev.32.24 or later on the server and every player. Replace the old `.kiln`
+  file with the new one. Your settings stay the same.
+
 ## 0.5.10
 
 - **F5 at a placed Flame Altar now opens its build area in single player and in a world you host.** Since 0.5.6 it
