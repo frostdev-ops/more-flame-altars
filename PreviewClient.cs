@@ -1635,7 +1635,7 @@ public sealed partial class MoreFlameAltarsMod
 
     /// <summary>Shown on the height and facing card while pinned: Q/E turns our arrow, not the game's own see-through
     /// placement ghost, and the altar is placed as the arrow points.</summary>
-    internal const string FacingArrowHint = "Places facing the arrow (game's ghost won't turn)";
+    internal const string FacingArrowHint = "Arrow sets facing (ghost won't turn)";
 
     /// <summary>The pinned altar's height and facing (0.5.7), at the right of the screen: a side view of the altar and the
     /// ground with the height's marks (on the ground, as by hand, 1 m down), and a compass of the four ways it can face,

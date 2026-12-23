@@ -208,7 +208,7 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   on the ground, as by hand and 1 m down, and a compass of the four ways it can face; an arrow at the pin on the map
   shows the chosen direction. `R` raises and `F` lowers it a quarter metre at a time, from 1 m above the ground to
   2 m into it; `Q` and `E` turn the facing arrow and compass a quarter left or right ("Facing you" is one of the four
-  stops) — the see-through placement ghost belongs to the game's own cursor and does not turn while pinned, and the altar
+  stops). The see-through placement ghost belongs to the game's own cursor and does not turn while pinned, and the altar
   is placed facing the arrow (the height and facing card says so on screen). On a controller,
   press the left stick: the d-pad then sets the height (up/down) and turns it (left/right); press it again to move the
   altar. These key presses and the left-stick click are kept from the game while pinned. Your last choice is kept in
@@ -410,9 +410,9 @@ world's Flame level through `/altars` does change world progress and is saved by
 ## What is checked
 
 0.5.12, offline (`tests/Offline`): checks that the pinned height and facing card renders the facing-arrow note
-(`Places facing the arrow (game's ghost won't turn)`) without clipping or overlap across 1280×720, 1920×1080 and
-2560×1440, UI scales and wide fonts, and updates release and `.kiln` package checks. **Not seen in a real game:** the
-hint in play.
+(`Arrow sets facing (ghost won't turn)`) on at most two lines without clipping or overlap across 1280×720, 1920×1080 and
+2560×1440, UI scales, controller modes and wide fonts, and updates release and `.kiln` package checks. **Not seen in a
+real game:** the hint in play.
 
 0.5.11, offline (`tests/Offline`, 5500 checks): checks the preview and inspection drawings at 1280×720, 1920×1080 and
 2560×1440 across UI scales (including high-DPI capping), using simulated text measurements. It covers long base names,

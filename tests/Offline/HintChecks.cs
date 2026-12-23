@@ -81,10 +81,10 @@ internal static unsafe class HintChecks
             foreach (var (w, h, dpi) in viewports)
             {
                 var hd = w >= 1920 && h >= 1080;
-                foreach (var mode in new[] { "hint", "help", "placed", "pin", "keyboard", "many", "custom" })
+                foreach (var mode in new[] { "hint", "help", "placed", "pin", "controller", "keyboard", "many", "custom" })
                 {
                     bool hint = mode is "hint" or "help", placed = mode == "placed", many = mode == "many",
-                        keyboard = mode == "keyboard", custom = mode == "custom";
+                        keyboard = mode == "keyboard", controller = mode == "controller", custom = mode == "custom";
                     var headline = mode switch
                     {
                         "hint" => "F5 · See this altar's build area",
@@ -126,6 +126,7 @@ internal static unsafe class HintChecks
                         : ["Half a metre down (as by hand)", "North"];
                     string[]? aim = hint || placed ? null
                         : keyboard ? ["R higher · F deeper", "Q turn left · E turn right"]
+                        : controller ? ["LS: height and facing", "with the d-pad"]
                         : custom ? ["Ctrl+Alt+Shift+PageUp higher · Ctrl+Alt+Shift+PageDown deeper",
                                     "Bind a controller key to \"set height and facing\""]
                         : ["D-pad up/down: height · left/right: turn", "LS: back to moving the altar"];
@@ -178,7 +179,7 @@ internal static unsafe class HintChecks
                         $"pinned aim card says the arrow sets facing and the game's ghost does not turn ({w}x{h}@{dpi} {mode})");
                     if (!custom)
                     {
-                        Check(side.Length >= 14, "all default aim card labels and facing-arrow note present");
+                        Check(side.Length is >= 14 and <= 15, $"all default aim card labels present with facing-arrow note on at most 2 lines ({w}x{h}@{dpi} {mode})");
                         Check(aim!.All(k => side.Any(l => l.Text == k && l.Size >= minAimKey)), "larger adjustment keys");
                     }
                     else
@@ -196,7 +197,7 @@ internal static unsafe class HintChecks
             _widthFactor = 1.35f;
             try
             {
-                foreach (var (w, h, dpi) in new[] { (1920, 1080, 1f), (2560, 1440, 1f) })
+                foreach (var (w, h, dpi) in new[] { (1280, 720, 1f), (1920, 1080, 1f), (2560, 1440, 1f) })
                 {
                     RenderOne(w, h, dpi, MakeFrame(true, false, default, emptyLevels, 0, "Separate base", "", "", "F5 cancel", null,
                         emptyNear, false, false, false, 0.5, 0, ["On the ground", "Facing east"], ["R / F"]));
@@ -211,6 +212,8 @@ internal static unsafe class HintChecks
                         .OrderBy(seg => seg.X0).First();
                     Check(presets.All(p => p.Right < footLine.X0) && footLine.X1 < card.Right,
                         $"wide-font gauge preset labels clear the altar foot line and keep the arrow inside the card ({w}x{h})");
+                    var wideSide = Lines.Where(l => l.Top < panel.Top).ToArray();
+                    Check(wideSide.Length <= 14, $"wide-font facing-arrow note stays on at most 2 lines ({w}x{h})");
                 }
             }
             finally { _widthFactor = 1f; }
