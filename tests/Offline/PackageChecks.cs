@@ -23,8 +23,8 @@ internal static class PackageChecks
         while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "MoreFlameAltars.csproj"))) repo = repo.Parent;
         Check(repo is not null, "the source worktree is available for package checks");
         var root = repo!.FullName;
-        var kiln = Path.Combine(root, "dist", "more-flame-altars-0.5.11.kiln");
-        Check(File.Exists(kiln), "dist/more-flame-altars-0.5.11.kiln is there (dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ first)");
+        var kiln = Path.Combine(root, "dist", "more-flame-altars-0.5.12.kiln");
+        Check(File.Exists(kiln), "dist/more-flame-altars-0.5.12.kiln is there (dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/ first)");
 
         using (var package = ZipFile.OpenRead(kiln))
         {
@@ -40,9 +40,9 @@ internal static class PackageChecks
             var mod = manifest.RootElement;
             Check(mod.GetProperty("id").GetString() == "more-flame-altars" &&
                   mod.GetProperty("name").GetString() == "More Flame Altars" &&
-                  mod.GetProperty("version").GetString() == "0.5.11" &&
+                  mod.GetProperty("version").GetString() == "0.5.12" &&
                   mod.GetProperty("license").GetString() == "MIT",
-                "the packed manifest is More Flame Altars 0.5.11 (MIT), at the package's root");
+                "the packed manifest is More Flame Altars 0.5.12 (MIT), at the package's root");
             Check(mod.GetProperty("boot").GetBoolean() && mod.GetProperty("side").GetString() == "both" &&
                   mod.GetProperty("clients").GetString() == "mod" && mod.GetProperty("advanced").GetBoolean(),
                 "the packed manifest keeps the boot phase (the balancing-table patch), both sides, players need it, advanced hooks");
@@ -76,12 +76,12 @@ internal static class PackageChecks
         }
 
         // the release zip (GitHub asset and Nexus file) holds only the .kiln, unchanged
-        var zip = Path.Combine(root, "dist", "more-flame-altars-0.5.11.zip");
-        Check(File.Exists(zip), "dist/more-flame-altars-0.5.11.zip is there");
+        var zip = Path.Combine(root, "dist", "more-flame-altars-0.5.12.zip");
+        Check(File.Exists(zip), "dist/more-flame-altars-0.5.12.zip is there");
         using (var release = ZipFile.OpenRead(zip))
         {
-            Check(release.Entries.Count == 1 && release.Entries[0].FullName == "more-flame-altars-0.5.11.kiln",
-                "the release zip holds only more-flame-altars-0.5.11.kiln");
+            Check(release.Entries.Count == 1 && release.Entries[0].FullName == "more-flame-altars-0.5.12.kiln",
+                "the release zip holds only more-flame-altars-0.5.12.kiln");
             using var inner = new MemoryStream();
             using (var entry = release.Entries[0].Open()) entry.CopyTo(inner);
             Check(inner.ToArray().AsSpan().SequenceEqual(File.ReadAllBytes(kiln)), "the zip's .kiln is dist's .kiln");

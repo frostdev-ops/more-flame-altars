@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.12
+
+- **Pinned facing hint clarifies that the arrow decides.** While an altar is pinned, `Q` and `E` (or the controller
+  d-pad) turn the preview arrow and compass, not the game's own see-through placement ghost; the altar is placed facing
+  the arrow. The height and facing card now says so on screen while pinned.
+- Still needs Kiln 0.2.0-dev.32.24 or later on the server and every player. Replace the old `.kiln`
+  file with the new one. Your settings stay the same.
+
 ## 0.5.11
 
 - The experimental setting for more than 16 altars now warns that empty zones use terrain storage.

@@ -1633,6 +1633,10 @@ public sealed partial class MoreFlameAltarsMod
     private static string SinkPresetLabel(double mark) =>
         mark == 0 ? "ground" : mark == PreviewGeometry.HandSink ? "as by hand" : $"{mark:0.#} m down";
 
+    /// <summary>Shown on the height and facing card while pinned: Q/E turns our arrow, not the game's own see-through
+    /// placement ghost, and the altar is placed as the arrow points.</summary>
+    internal const string FacingArrowHint = "Places facing the arrow (game's ghost won't turn)";
+
     /// <summary>The pinned altar's height and facing (0.5.7), at the right of the screen: a side view of the altar and the
     /// ground with the height's marks (on the ground, as by hand, 1 m down), and a compass of the four ways it can face,
     /// turned as the view is, the chosen one lit. The keys under it.</summary>
@@ -1642,24 +1646,25 @@ public sealed partial class MoreFlameAltarsMod
         var baseScale = HintScale(e);
         if (baseScale <= 0 || !float.IsFinite(panelTop) || panelTop <= 0) return;
         const double above = 3.8, below = 2.4;  // metres of the side view over and under the ground
-        const float pixelsPerMetre = 34, radius = 30, labelStep = 22, valueStep = 27, keyStep = 23;
+        const float pixelsPerMetre = 34, radius = 30, labelStep = 22, valueStep = 27, keyStep = 23, hintStep = 21;
         const float gauge = (float)(above + below) * pixelsPerMetre;
         var rawKeys = aimKeys.Where(k => !string.IsNullOrWhiteSpace(k)).ToArray();
 
-        static float Units(int hRows, int fRows, int kRows) =>
-            10 + 2 * labelStep + (hRows + fRows) * valueStep + gauge + 12 + 2 * radius + 48 + kRows * keyStep + 8;
+        static float Units(int hRows, int fRows, int kRows, int nRows) =>
+            10 + 2 * labelStep + (hRows + fRows) * valueStep + gauge + 12 + 2 * radius + 48 + kRows * keyStep + nRows * hintStep + 8;
 
         // Leave a gap above the bottom panel even after a long merge message or key list wraps.
-        var s = Math.Min(baseScale, panelTop / (Units(1, 1, rawKeys.Length) + 24));
+        var s = Math.Min(baseScale, panelTop / (Units(1, 1, rawKeys.Length, 2) + 24));
         if (s <= 0) return;
 
-        List<string> heightLines = [], facingLines = [], keyLines = [];
+        List<string> heightLines = [], facingLines = [], keyLines = [], hintLines = [];
         float textW = 0;
         void Layout(float scale)
         {
             heightLines.Clear();
             facingLines.Clear();
             keyLines.Clear();
+            hintLines.Clear();
             var pad = 14 * scale;
             // Stay clear of the screen centre (the pinned altar) and the right edge.
             var maxText = e.Width / 2 - 48 * scale - 2 * pad;
@@ -1668,17 +1673,19 @@ public sealed partial class MoreFlameAltarsMod
             textW = Math.Max(textW, WrapText(d, words[1], 20 * scale, maxText, 2, facingLines.Add));
             foreach (var k in rawKeys)
                 textW = Math.Max(textW, WrapText(d, k, 17 * scale, maxText, 2, keyLines.Add));
+            var noteMax = Math.Min(maxText, Math.Max(264 * scale - 2 * pad, textW));
+            textW = Math.Max(textW, WrapText(d, FacingArrowHint, 16 * scale, noteMax, 3, hintLines.Add));
         }
 
         Layout(s);
-        var units = Units(Math.Max(1, heightLines.Count), Math.Max(1, facingLines.Count), keyLines.Count);
+        var units = Units(Math.Max(1, heightLines.Count), Math.Max(1, facingLines.Count), keyLines.Count, hintLines.Count);
         var fitted = Math.Min(baseScale, panelTop / (units + 24));
         if (fitted < s - 1e-4f)
         {
             s = fitted;
             if (s <= 0) return;
             Layout(s);
-            units = Units(Math.Max(1, heightLines.Count), Math.Max(1, facingLines.Count), keyLines.Count);
+            units = Units(Math.Max(1, heightLines.Count), Math.Max(1, facingLines.Count), keyLines.Count, hintLines.Count);
         }
 
         float ppm = pixelsPerMetre * s, gaugeH = gauge * s, compassR = radius * s, pad = 14 * s;
@@ -1755,6 +1762,11 @@ public sealed partial class MoreFlameAltarsMod
         {
             d.Text((x0 + x1) / 2, y, line, Alpha(Neutral, 0.9), 17 * s, TextAlign.Center, TextStyle.Shadow);
             y += keyStep * s;
+        }
+        foreach (var line in hintLines)
+        {
+            d.Text((x0 + x1) / 2, y, line, Alpha(Neutral, 0.78), 16 * s, TextAlign.Center, TextStyle.Shadow);
+            y += hintStep * s;
         }
     }
 

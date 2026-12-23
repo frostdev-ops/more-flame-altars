@@ -161,7 +161,8 @@ internal static unsafe class HintChecks
                     if (mode == "hint") { Check(Lines.Count == 1, "short F5 hint stays on one line"); continue; }
                     if (mode is "help" or "placed")
                     {
-                        Check(Boxes.Count == 2, $"{mode} draws only the bottom panel without an aim card");
+                        Check(Boxes.Count == 2 && !Lines.Any(l => l.Text.Contains("ghost", StringComparison.OrdinalIgnoreCase)),
+                            $"{mode} draws only the bottom panel without an aim card or facing-arrow note");
                         continue;
                     }
                     var card = Boxes[2]; // background and stripe of the bottom panel, then the aim card
@@ -172,14 +173,16 @@ internal static unsafe class HintChecks
                     var minAimKey = hd && !many ? 16f : 11f;
                     Check(side.All(l => l.Size >= minSide && l.Left >= card.Left && l.Right <= card.Right &&
                           l.Top >= card.Top && l.Bottom <= card.Bottom), $"all labels inside the aim card ({w}x{h}@{dpi} {mode})");
+                    var cardText = Joined(string.Concat(side.Select(l => l.Text)));
+                    Check(cardText.Contains(Joined(MoreFlameAltarsMod.FacingArrowHint)),
+                        $"pinned aim card says the arrow sets facing and the game's ghost does not turn ({w}x{h}@{dpi} {mode})");
                     if (!custom)
                     {
-                        Check(side.Length == 13, "all 13 default aim card labels present");
+                        Check(side.Length >= 14, "all default aim card labels and facing-arrow note present");
                         Check(aim!.All(k => side.Any(l => l.Text == k && l.Size >= minAimKey)), "larger adjustment keys");
                     }
                     else
                     {
-                        var cardText = Joined(string.Concat(side.Select(l => l.Text)));
                         Check(aim!.All(k => cardText.Contains(Joined(k))), "long custom aim keys wrap cleanly without dropping text");
                     }
                     Check(side.All(a => side.All(b => a == b || a.Right <= b.Left || a.Left >= b.Right ||

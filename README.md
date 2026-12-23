@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.11, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
+> **Which version?** This README describes 0.5.12, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
 > file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use **0.5.7**; on Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use
 > **0.5.4**, both from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
@@ -207,7 +207,9 @@ bases. It is on by default, in your own game only (`placementPreview`, `Ctrl+F5`
   a diamond-shaped area.) A card at the right of the screen shows the altar from the side in the ground, with marks for
   on the ground, as by hand and 1 m down, and a compass of the four ways it can face; an arrow at the pin on the map
   shows the chosen direction. `R` raises and `F` lowers it a quarter metre at a time, from 1 m above the ground to
-  2 m into it; `Q` and `E` turn it a quarter left or right ("Facing you" is one of the four stops). On a controller,
+  2 m into it; `Q` and `E` turn the facing arrow and compass a quarter left or right ("Facing you" is one of the four
+  stops) — the see-through placement ghost belongs to the game's own cursor and does not turn while pinned, and the altar
+  is placed facing the arrow (the height and facing card says so on screen). On a controller,
   press the left stick: the d-pad then sets the height (up/down) and turns it (left/right); press it again to move the
   altar. These key presses and the left-stick click are kept from the game while pinned. Your last choice is kept in
   your settings (`placeDepth`, `placeFacing`; any depth can be set there) for the next pin. The reach the hint shows
@@ -406,6 +408,11 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.12, offline (`tests/Offline`): checks that the pinned height and facing card renders the facing-arrow note
+(`Places facing the arrow (game's ghost won't turn)`) without clipping or overlap across 1280×720, 1920×1080 and
+2560×1440, UI scales and wide fonts, and updates release and `.kiln` package checks. **Not seen in a real game:** the
+hint in play.
 
 0.5.11, offline (`tests/Offline`, 5500 checks): checks the preview and inspection drawings at 1280×720, 1920×1080 and
 2560×1440 across UI scales (including high-DPI capping), using simulated text measurements. It covers long base names,
