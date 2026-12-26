@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.12, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
+> **Which version?** This README describes 0.5.13, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
 > file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use **0.5.7**; on Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use
 > **0.5.4**, both from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
@@ -408,6 +408,8 @@ patches do not rewrite the game's files or your save: remove the mod and the nex
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
 ## What is checked
+
+0.5.13, offline (`tests/Offline`): simulates the game's 2-slot terrain snapshot queue and `VoxelWorld::update` loop for altars 5 and 33 across levels 1 to 4, 239 m build areas, and 128-altar load bursts (checking exact 4 m block coverage, sub-box containment, 16-byte `movaps` alignment, slot-migration collision safety, and <= 512 blocks/step peak), checks 0 to 3 zero transport-padding bytes on all channel decoders (`AltarsState`, `AltarsRequest`, `PreviewZones`, `PreviewProbe`, `PreviewAsk`), and updates release and `.kiln` package checks. **Not seen in a real game:** the terrain snapshot hook running against a live world's altar upgrades.
 
 0.5.12, offline (`tests/Offline`): checks that the pinned height and facing card renders the facing-arrow note
 (`Arrow sets facing (ghost won't turn)`) on at most two lines without clipping or overlap across 1280×720, 1920×1080 and

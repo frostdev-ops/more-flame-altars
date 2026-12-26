@@ -19,7 +19,7 @@ internal static class ReleaseChecks
         Check(repo is not null, "the source worktree is available for release checks");
         var root = repo!.FullName;
         var project = XDocument.Load(Path.Combine(root, "MoreFlameAltars.csproj"));
-        Check(project.Descendants("Version").Single().Value == "0.5.12", "the project version is 0.5.12");
+        Check(project.Descendants("Version").Single().Value == "0.5.13", "the project version is 0.5.13");
         Check(project.Descendants("KilnDependency").Single(e => (string?)e.Attribute("Include") == "kiln")
             .Attribute("Version")!.Value == ">=0.2.0-dev.32.24", "the project requires Kiln dev.32.24 or newer");
         // 0.5.8 builds on Kiln 0.2.0-dev.32.24's public SDK feed and ships as a .kiln package
@@ -35,13 +35,13 @@ internal static class ReleaseChecks
         Check(XDocument.Load(Path.Combine(root, "tests", "LabTest", "LabTest.csproj")).Root!.Attribute("Sdk")!.Value ==
               "Kiln.Sdk/0.2.0-dev.32.24", "the lab check builds on Kiln.Sdk 0.2.0-dev.32.24");
         var assembly = typeof(MoreFlameAltarsMod).Assembly;
-        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.12",
-            "the built mod version is 0.5.12");
+        Check(assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0] == "0.5.13",
+            "the built mod version is 0.5.13");
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "bin", configuration, "net10.0", "kiln.mod.json")));
         var mod = manifest.RootElement;
-        Check(mod.GetProperty("version").GetString() == "0.5.12" && mod.GetProperty("side").GetString() == "both",
-            "the generated manifest is 0.5.12 on both sides");
+        Check(mod.GetProperty("version").GetString() == "0.5.13" && mod.GetProperty("side").GetString() == "both",
+            "the generated manifest is 0.5.13 on both sides");
         // 0.5.6: the launcher can tell players a new version is out (Pawz's suggestion), from the GitHub releases (tag
         // v0.5.6, more-flame-altars-0.5.6.zip, as every release since 0.4.2), and links the Nexus page
         Check(mod.GetProperty("url").GetString() == "https://www.nexusmods.com/enshrouded/mods/353", "the manifest's url is the Nexus page");
@@ -119,11 +119,18 @@ internal static class ReleaseChecks
         Check(entry0511.Contains("HTR") && entry0511.Contains("hint") && entry0511.Contains("0.2.0-dev.32.24") && entry0511.Contains("`.kiln`"),
             "0.5.11 credits HTR for larger hints and explains how to update");
         var newest0512 = notes.Split("## 0.5.12\n", 2);
-        Check(newest0512.Length == 2 && released == notes.IndexOf("## 0.5.12", StringComparison.Ordinal),
-            "the changelog's newest released entry is 0.5.12");
+        Check(newest0512.Length == 2 && released < notes.IndexOf("## 0.5.12", StringComparison.Ordinal),
+            "the changelog keeps 0.5.12 below the new release");
         var entry0512 = string.Join(" ", newest0512[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         Check(entry0512.Contains("arrow") && entry0512.Contains("0.2.0-dev.32.24") && entry0512.Contains("`.kiln`"),
             "0.5.12 explains the facing-arrow hint and how to update");
+        var newest0513 = notes.Split("## 0.5.13\n", 2);
+        Check(newest0513.Length == 2 && released == notes.IndexOf("## 0.5.13", StringComparison.Ordinal),
+            "the changelog's newest released entry is 0.5.13");
+        var entry0513 = string.Join(" ", newest0513[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        Check(entry0513.Contains("terrain snapshots") && entry0513.Contains("padding") &&
+              entry0513.Contains("0.2.0-dev.32.24") && entry0513.Contains("`.kiln`"),
+            "0.5.13 explains the terrain snapshot fix, transport padding fix, Kiln floor and how to update");
         return n;
     }
 }

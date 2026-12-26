@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.13
+
+- **Smoother Flame Altar upgrades.** Upgrading a Flame Altar to levels 2 to 4 (or with an enlarged build area) used to snapshot the entire build area in a single server step with no time budget, causing a brief pause of around a second at each upgrade. The mod now splits large terrain snapshots into smaller 32 m sub-boxes of at most 512 4 m blocks per step, so upgrades should complete smoothly across ticks without pausing the world.
+- **Transport padding compatibility on mod messages.** Enshrouded's network transport pads single-frame messages to a multiple of 4 bytes with trailing zero bytes; the `/altars` window and placement preview decoders now treat 0 to 3 trailing zero bytes as transport padding instead of reading them as extra fields.
+- Still needs Kiln 0.2.0-dev.32.24 or later on the server and every player. Replace the old `.kiln` file with the new one. Your settings stay the same.
+
 ## 0.5.12
 
 - **Pinned facing hint clarifies that the arrow decides.** While an altar is pinned, `Q` and `E` (or the controller
