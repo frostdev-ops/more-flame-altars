@@ -41,6 +41,8 @@ public sealed class StepLabMod : Mod
         if (update == 0 || sync == 0) { Log.Error("STEPLAB FAIL the game's functions were not found"); return; }
         // after the mod's own hook on it: the boxes as the game gets them
         Hooks.Detour(update, OnUpdate, -100);
+        // and before it: what lies between the two is the mod's hook (0.5.12: only this mod's own second one)
+        Hooks.Detour(update, OnOutside, 100);
         Hooks.Detour(sync, OnSync, 100);
         Context.Tick.Pre += OnPre;
     }
@@ -66,7 +68,7 @@ public sealed class StepLabMod : Mod
         }
         var t0 = Stopwatch.GetTimestamp();
         var r = call.CallOriginal();
-        var ms = MsOf(Stopwatch.GetTimestamp() - t0);
+        var ms = _inside = MsOf(Stopwatch.GetTimestamp() - t0);
         int blocks = 0; var snap = false;
         for (var i = 0; i < 2; i++)
         {
@@ -76,6 +78,17 @@ public sealed class StepLabMod : Mod
             blocks += BlocksOf(s);
         }
         Updates.Enqueue(new(t0, ms, w, blocks, snap));
+        return r;
+    }
+
+    private static readonly ConcurrentQueue<double> Between = new();
+    private static double _inside;
+
+    private static nuint OnOutside(HookCall call)
+    {
+        var t0 = Stopwatch.GetTimestamp();
+        var r = call.CallOriginal();
+        Between.Enqueue(MsOf(Stopwatch.GetTimestamp() - t0) - _inside);
         return r;
     }
 
@@ -124,7 +137,7 @@ public sealed class StepLabMod : Mod
         }
     }
 
-    private void Begin() { Updates.Clear(); Syncs.Clear(); _steps.Clear(); }
+    private void Begin() { Between.Clear(); Updates.Clear(); Syncs.Clear(); _steps.Clear(); }
 
     /// <summary>One line for the window since Begin: the longest steps, what the snapshots took, how long until done.</summary>
     private void Report(string what, long from)
@@ -149,7 +162,15 @@ public sealed class StepLabMod : Mod
             $"over 50 ms {gaps.Count(g => g > 50)}, over 100 ms {gaps.Count(g => g > 100)}, median {F(gaps.Length == 0 ? 0 : gaps[gaps.Length / 2])}; " +
             $"snapshots {snaps.Length}, blocks {snaps.Sum(s => (long)s.Blocks)}, longest {F(snaps.Length == 0 ? 0 : snaps.Max(s => s.Ms))} ms, sum {F(snaps.Sum(s => s.Ms))} ms, " +
             $"longest update after one {F(after)} ms; done after {F(done == 0 ? 0 : MsOf(done - from))} ms, last slot after {F(slot == 0 ? 0 : MsOf(slot - from))} ms; " +
-            $"longest zone sync {F(syncs.Length == 0 ? 0 : syncs.Max(s => s.Ms))} ms");
+            $"longest zone sync {F(syncs.Length == 0 ? 0 : syncs.Max(s => s.Ms))} ms; the hook per update: {Micro(Between.ToArray())}");
+    }
+
+    private static string Micro(double[] ms)
+    {
+        if (ms.Length == 0) return "none";
+        Array.Sort(ms);
+        string U(double q) => (ms[(int)((ms.Length - 1) * q)] * 1000).ToString("0.0", CultureInfo.InvariantCulture);
+        return $"median {U(0.5)} us, 99 % {U(0.99)} us, longest {U(1)} us of {ms.Length}";
     }
 
     private static async Task<WorldPosition?> Ground(double x, double z)
