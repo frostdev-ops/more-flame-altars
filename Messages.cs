@@ -15,6 +15,29 @@ using Kiln;
 
 namespace MoreFlameAltars;
 
+/// <summary>Enshrouded's transport pads every single-frame message with 0 to 3 zero bytes to a multiple of 4.</summary>
+internal static class TransportPadding
+{
+    public static bool Is(ReadOnlySpan<byte> rest) => rest.Length <= 3 && rest.IndexOfAnyExcept((byte)0) < 0;
+
+    /// <summary>True when nothing remains except optional 0-to-3-byte zero transport padding (consumed).
+    /// Non-zero 1-to-3-byte remainders throw; 4 or more bytes are left untouched so the caller reads the next field.</summary>
+    public static bool AtEnd(ref NetReader r, string error)
+    {
+        if (r.End) return true;
+        if (r.Remaining > 3) return false;
+        if (!Is(r.Rest())) throw new NetFormatException(error);
+        return true;
+    }
+
+    /// <summary>Rejects 1 to 3 non-zero trailing bytes after the last known field; 0 to 3 zeros are transport padding
+    /// and 4 or more bytes are left alone for forward compatibility with newer peers.</summary>
+    public static void CheckTail(ref NetReader r, string error)
+    {
+        if (r.Remaining is > 0 and <= 3 && !Is(r.Rest())) throw new NetFormatException(error);
+    }
+}
+
 /// <summary>The settings, in the order the messages carry them.</summary>
 internal static class SettingIndex
 {
@@ -136,7 +159,7 @@ public sealed record AltarsState(
         // a server before 0.5.2 sends no reach: its game runs with the game's own 8 m
         var reach = -1f;
         running[SettingIndex.PlaceReach] = saved[SettingIndex.PlaceReach] = MoreFlameAltarsMod.MinReach;
-        if (!r.End)
+        if (!TransportPadding.AtEnd(ref r, "Invalid altar window state."))
         {
             running[SettingIndex.PlaceReach] = r.Int32();
             saved[SettingIndex.PlaceReach] = r.Int32();
@@ -145,11 +168,12 @@ public sealed record AltarsState(
         }
         // a server before 0.5.3 does not say what it merged
         var merged = -1;
-        if (!r.End)
+        if (!TransportPadding.AtEnd(ref r, "Invalid altar window state."))
         {
             merged = r.Int32();
             if (merged is < 0 or > MaxMergedZones) throw new NetFormatException("Invalid altar window state.");
         }
+        TransportPadding.CheckTail(ref r, "Invalid altar window state.");
         if (altarsBy.Length != waterBy.Length || max is < 1 or > 255 || level < -1 || level > max ||
             area.Any(m => m is < 0 or > 100_000) ||
             !SettingIndex.Validate(running, out _) || !SettingIndex.Validate(saved, out _))
@@ -196,7 +220,9 @@ public sealed record AltarsRequest(AltarsAction Action, int[] Settings, int Flam
         var settings = new int[SettingIndex.Count];
         for (var i = 0; i < SettingIndex.WireCount; i++) settings[i] = r.Int32();
         // a window before 0.5.2 sends seven: the server keeps its saved placeReach (SettingIndex.Complete)
-        for (var i = SettingIndex.WireCount; i < settings.Length; i++) settings[i] = r.End ? SettingIndex.NotSent : r.Int32();
+        for (var i = SettingIndex.WireCount; i < settings.Length; i++)
+            settings[i] = TransportPadding.AtEnd(ref r, "Invalid altar request.") ? SettingIndex.NotSent : r.Int32();
+        TransportPadding.CheckTail(ref r, "Invalid altar request.");
         return new(action, settings, level);
     }
 }

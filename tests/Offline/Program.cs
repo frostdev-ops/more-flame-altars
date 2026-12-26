@@ -962,6 +962,7 @@ RunPath("0.5.9 the Flame Altars window in the classic look", () => checks += Win
 RunPath("0.5.10 F5 at a placed altar in a hosted world, and the mouse in the view from above", () => checks += F5MouseChecks.Run());
 RunPath("0.5.11 placement and inspection hint layout", () => checks += HintChecks.Run());
 RunPath("0.5.13 altar upgrade terrain snapshot chunking", () => checks += SnapshotChecks.Run());
+RunPath("0.5.13 transport padding on wire messages", () => checks += PaddingChecks.Run());
 
 if (failures.Count > 0)
 {
