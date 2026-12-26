@@ -1,0 +1,16 @@
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.24">
+  <!-- A lab mod, not part of More Flame Altars: measures the server's steps while Flame Altars are upgraded
+       (steplab.py drives it). Built as a .kiln and put beside the version of the mod to measure. -->
+  <PropertyGroup>
+    <KilnModId>mfa-steplab</KilnModId>
+    <KilnModName>More Flame Altars step lab</KilnModName>
+    <Version>0.1.0</Version>
+    <KilnSide>server</KilnSide>
+    <KilnServices>Hooks;Build;World;Blocks;Players;Queries</KilnServices>
+    <KilnAdvanced>true</KilnAdvanced>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <KilnGameIds>None</KilnGameIds>
+    <KilnBake>false</KilnBake>
+    <NoWarn>$(NoWarn);CS0618</NoWarn>
+  </PropertyGroup>
+</Project>
