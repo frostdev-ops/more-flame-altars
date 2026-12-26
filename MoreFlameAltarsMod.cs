@@ -250,9 +250,9 @@ public sealed partial class MoreFlameAltarsMod : Mod
             Log.Warn($"More Flame Altars: Kiln's base menu guard is unavailable ({Capabilities.Why(altarUiGuard)}). " +
                      "This game can crash in a world where one base holds more than 32 Flame Altars.");
         if (TerrainSnapshotHook.Install(out var snapshotWhy))
-            Log.Info($"More Flame Altars: smooth terrain snapshots active (at most {TerrainSnapshotHook.MaxBlocksPerStep} blocks per step)");
+            Log.Info("More Flame Altars: the terrain of a new or larger base area is copied in pieces, a few milliseconds per step");
         else
-            Log.Info($"More Flame Altars: smooth terrain snapshots unavailable ({snapshotWhy}); upgrading large Flame Altars may briefly pause");
+            Log.Info($"More Flame Altars: the terrain of a new or larger base area is copied in one step, as in the game ({snapshotWhy})");
         if (WantsMergeWatch(Mods.Side))
         {
             // switched off: the game's own functions run; the first rebuild registers the base system, so a merge this game
