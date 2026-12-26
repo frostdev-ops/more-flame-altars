@@ -128,9 +128,9 @@ internal static class ReleaseChecks
         Check(newest0513.Length == 2 && released == notes.IndexOf("## 0.5.13", StringComparison.Ordinal),
             "the changelog's newest released entry is 0.5.13");
         var entry0513 = string.Join(" ", newest0513[1].Split("\n## ", 2)[0].Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        Check(entry0513.Contains("terrain snapshots") && entry0513.Contains("padding") &&
+        Check(entry0513.Contains("small pieces") && entry0513.Contains("empty bytes") &&
               entry0513.Contains("0.2.0-dev.32.24") && entry0513.Contains("`.kiln`"),
-            "0.5.13 explains the terrain snapshot fix, transport padding fix, Kiln floor and how to update");
+            "0.5.13 explains the shorter pause at upgrades, the messages' empty bytes, the Kiln it needs and how to update");
         return n;
     }
 }

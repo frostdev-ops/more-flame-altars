@@ -407,9 +407,22 @@ second resource patch; the game's cursor checks read it at every step, on the se
 patches do not rewrite the game's files or your save: remove the mod and the next start has the game's numbers again. Changing the
 world's Flame level through `/altars` does change world progress and is saved by the game.
 
+When a base area is new or grows, the game copies the terrain of its whole box into the terrain it saves, in one step: up
+to 68,921 blocks of 4 m at level 4. The mod hooks the game's update of the terrain (`TerrainSnapshotHook.cs`) and hands it
+that box in pieces of about 4 ms each; the game's own code copies them. A new altar's first area is small and is left as
+it is, and so are most altars at a world's start, where nobody waits for a step but the bases wait for their turn.
+
 ## What is checked
 
-0.5.13, offline (`tests/Offline`): simulates the game's 2-slot terrain snapshot queue and `VoxelWorld::update` loop for altars 5 and 33 across levels 1 to 4, 239 m build areas, and 128-altar load bursts (checking exact 4 m block coverage, sub-box containment, 16-byte `movaps` alignment, slot-migration collision safety, and <= 512 blocks/step peak), checks 0 to 3 zero transport-padding bytes on all channel decoders (`AltarsState`, `AltarsRequest`, `PreviewZones`, `PreviewProbe`, `PreviewAsk`), and updates release and `.kiln` package checks. **Not seen in a real game:** the terrain snapshot hook running against a live world's altar upgrades.
+0.5.13, on a real dedicated server (build 27410843 under Wine, Kiln 0.2.0-dev.33.35, a bot player, `tests/StepLab`), 0.5.12
+and 0.5.13 side by side with 5, 33 and 43 altars (28 of them at level 4) and with nine altars side by side: the longest
+server step of an upgrade was 104 to 151 ms at level 4, 50 to 87 ms at level 3, and most of it was the terrain's copy.
+With 0.5.13 the terrain takes at most 12 ms of any step at an upgrade, and the area is copied after 1.6 to 2.2 seconds at
+level 4. How many altars the world has makes no difference. Terrain built and dug while an upgrade was on its way was
+there afterwards (20 of 20 changes) and after a restart (41 of 41). Offline (`tests/Offline`): every block of areas from 40
+to 239 m copied once, terrain that is not loaded yet, the mod unloaded in the middle, a start with 128 altars, and 0 to 3
+empty bytes at the end of every message. **Not seen in a real game:** the pause a player sees in a world of their own,
+where the same computer also draws the terrain, and the start of a world with many upgraded altars.
 
 0.5.12, offline (`tests/Offline`): checks that the pinned height and facing card renders the facing-arrow note
 (`Arrow sets facing (ghost won't turn)`) on at most two lines without clipping or overlap across 1280×720, 1920×1080 and
