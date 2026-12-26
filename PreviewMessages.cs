@@ -117,7 +117,6 @@ public sealed record PreviewZones(uint Seq, WorldPosition Point, bool MergedWorl
         var names = new string[nameCount];
         for (var i = 0; i < names.Length; i++) names[i] = r.String(PreviewWire.NameBytes);
         var reach = TransportPadding.AtEnd(ref r, "Invalid preview zones.") ? -1f : r.Single();
-        TransportPadding.CheckTail(ref r, "Invalid preview zones.");
         if (!PreviewWire.Reach(reach) || !PreviewWire.Finite(point) || altars < -1 || allowed < -1 || altars > 100_000 || allowed > 100_000 ||
             !float.IsFinite(offset.X) || !float.IsFinite(offset.Y) || !float.IsFinite(offset.Z) ||
             Math.Abs(offset.X) > 20 || Math.Abs(offset.Y) > 20 || Math.Abs(offset.Z) > 20 || sizes.Any(s => !PreviewWire.Size(s)))
@@ -150,7 +149,6 @@ public sealed record PreviewProbe(uint Seq, bool Ground, WorldPosition At, Probe
         var verdict = r.Byte();
         var distance = r.Single();
         var reach = TransportPadding.AtEnd(ref r, "Invalid preview probe.") ? -1f : r.Single();
-        TransportPadding.CheckTail(ref r, "Invalid preview probe.");
         if (!PreviewWire.Finite(at) || verdict > (byte)ProbeVerdict.Unknown || !float.IsFinite(distance) || distance < -1 ||
             !PreviewWire.Reach(reach))
             throw new NetFormatException("Invalid preview probe.");

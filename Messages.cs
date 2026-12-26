@@ -173,7 +173,6 @@ public sealed record AltarsState(
             merged = r.Int32();
             if (merged is < 0 or > MaxMergedZones) throw new NetFormatException("Invalid altar window state.");
         }
-        TransportPadding.CheckTail(ref r, "Invalid altar window state.");
         if (altarsBy.Length != waterBy.Length || max is < 1 or > 255 || level < -1 || level > max ||
             area.Any(m => m is < 0 or > 100_000) ||
             !SettingIndex.Validate(running, out _) || !SettingIndex.Validate(saved, out _))
@@ -222,7 +221,6 @@ public sealed record AltarsRequest(AltarsAction Action, int[] Settings, int Flam
         // a window before 0.5.2 sends seven: the server keeps its saved placeReach (SettingIndex.Complete)
         for (var i = SettingIndex.WireCount; i < settings.Length; i++)
             settings[i] = TransportPadding.AtEnd(ref r, "Invalid altar request.") ? SettingIndex.NotSent : r.Int32();
-        TransportPadding.CheckTail(ref r, "Invalid altar request.");
         return new(action, settings, level);
     }
 }

@@ -67,7 +67,8 @@ internal static class PaddingChecks
         {
             Reject(() => Decode<AltarsState>(PadGarbage(stateOld, bad)), $"AltarsState pre-0.5.2 rejects {bad} non-zero trailing byte(s)");
             Reject(() => Decode<AltarsState>(PadGarbage(state052, bad)), $"AltarsState 0.5.2 rejects {bad} non-zero trailing byte(s)");
-            Reject(() => Decode<AltarsState>(PadGarbage(state053, bad)), $"AltarsState 0.5.3 rejects {bad} non-zero trailing byte(s)");
+            // after the last field this version knows: a later version's own, however small
+            Check(Decode<AltarsState>(PadGarbage(state053, bad)).MergedZones == 33, $"AltarsState 0.5.3 leaves {bad} byte(s) of a later version alone");
         }
         // Truncated 4-byte reach after pre-0.5.2 state is still refused (not padding: length > 3).
         Reject(() => Decode<AltarsState>([.. stateOld, .. BitConverter.GetBytes(32)]), "AltarsState rejects truncated 4-byte reach");
@@ -91,7 +92,7 @@ internal static class PaddingChecks
         foreach (var bad in new[] { 1, 2, 3 })
         {
             Reject(() => Decode<AltarsRequest>(PadGarbage(reqOld, bad)), $"AltarsRequest pre-0.5.2 rejects {bad} non-zero trailing byte(s)");
-            Reject(() => Decode<AltarsRequest>(PadGarbage(reqNow, bad)), $"AltarsRequest 0.5.2+ rejects {bad} non-zero trailing byte(s)");
+            Check(Decode<AltarsRequest>(PadGarbage(reqNow, bad)).Settings[SettingIndex.PlaceReach] == 48, $"AltarsRequest 0.5.2+ leaves {bad} byte(s) of a later version alone");
         }
 
         // ---- PreviewZones: pre-0.5.2 (no reach), 0.5.2+ (with reach)
@@ -108,7 +109,7 @@ internal static class PaddingChecks
         foreach (var bad in new[] { 1, 2, 3 })
         {
             Reject(() => Decode<PreviewZones>(PadGarbage(zonesOld, bad)), $"PreviewZones pre-0.5.2 rejects {bad} non-zero trailing byte(s)");
-            Reject(() => Decode<PreviewZones>(PadGarbage(zonesNow, bad)), $"PreviewZones 0.5.2+ rejects {bad} non-zero trailing byte(s)");
+            Check(Decode<PreviewZones>(PadGarbage(zonesNow, bad)).Reach == 32, $"PreviewZones 0.5.2+ leaves {bad} byte(s) of a later version alone");
         }
 
         // ---- PreviewProbe: pre-0.5.2 (34 B -> 2 pad bytes), 0.5.2+ (38 B -> 2 pad bytes)
@@ -125,7 +126,7 @@ internal static class PaddingChecks
         foreach (var bad in new[] { 1, 2, 3 })
         {
             Reject(() => Decode<PreviewProbe>(PadGarbage(probeOld, bad)), $"PreviewProbe pre-0.5.2 rejects {bad} non-zero trailing byte(s)");
-            Reject(() => Decode<PreviewProbe>(PadGarbage(probeNow, bad)), $"PreviewProbe 0.5.2+ rejects {bad} non-zero trailing byte(s)");
+            Check(Decode<PreviewProbe>(PadGarbage(probeNow, bad)).Reach == 32, $"PreviewProbe 0.5.2+ leaves {bad} byte(s) of a later version alone");
         }
 
         // ---- Fixed-end messages also survive 0..3 zero pad bytes
