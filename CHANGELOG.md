@@ -3,10 +3,10 @@
 ## 0.5.13
 
 - **Shorter pause at altar upgrades.** When an altar goes up a level, the game copies the terrain of its whole new build
-  area into the world's saved terrain in one step, and everything in the world waits for it. On our test server that step
-  took 0.1 to 0.16 seconds at level 4. The mod now lets the game do it in small pieces over one to two seconds, and
-  the world goes on meanwhile. If your world stands still for a moment at an upgrade, this should make that much shorter; tell us
-  if it does not. Building in the new area works at once, as before.
+  area into the world's saved terrain in one step, and everything in the world waits for it. On our test servers that step
+  took 0.1 to 0.15 seconds at level 4. The mod now lets the game do it in small pieces over one to three seconds, and the
+  world goes on meanwhile. If your world stands still for a moment at an upgrade, this should make that much shorter; tell
+  us if it does not. Building in the new area works at once, as before.
 - **Messages between server and game: up to three empty bytes at the end are no longer read as another setting.** The game
   fills its messages up like that. This concerns servers and players on different versions of the mod.
 - Still needs Kiln 0.2.0-dev.32.24 or later on the server and every player. Replace the old `.kiln` file with the new one. Your settings stay the same.
