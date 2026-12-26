@@ -249,6 +249,10 @@ public sealed partial class MoreFlameAltarsMod : Mod
         if (Mods.Side == ModSide.Client && !Capabilities.Is(altarUiGuard))
             Log.Warn($"More Flame Altars: Kiln's base menu guard is unavailable ({Capabilities.Why(altarUiGuard)}). " +
                      "This game can crash in a world where one base holds more than 32 Flame Altars.");
+        if (TerrainSnapshotHook.Install(out var snapshotWhy))
+            Log.Info($"More Flame Altars: smooth terrain snapshots active (at most {TerrainSnapshotHook.MaxBlocksPerStep} blocks per step)");
+        else
+            Log.Info($"More Flame Altars: smooth terrain snapshots unavailable ({snapshotWhy}); upgrading large Flame Altars may briefly pause");
         if (WantsMergeWatch(Mods.Side))
         {
             // switched off: the game's own functions run; the first rebuild registers the base system, so a merge this game
@@ -427,6 +431,7 @@ public sealed partial class MoreFlameAltarsMod : Mod
     public override void OnUnload()
     {
         StopPreview();
+        TerrainSnapshotHook.Release();
         BaseMergeHook.Release();
     }
 
