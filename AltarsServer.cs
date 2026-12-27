@@ -286,16 +286,31 @@ public sealed partial class MoreFlameAltarsMod
     /// <summary>The settings as the file holds them (an entry waiting for a restart keeps its file value there).</summary>
     private static int[] Saved(ModConfig<Settings> cfg)
     {
-        var v = SettingIndex.Of(cfg.Value);
+        var v = new int[SettingIndex.Count];
+        SavedInto(cfg, v);
+        return v;
+    }
+
+    private static void SavedInto(ModConfig<Settings> cfg, int[] v)
+    {
+        var s = cfg.Value;
+        v[SettingIndex.Altars] = s.Altars;
+        v[SettingIndex.ExtraAltars] = s.ExtraAltars;
+        v[SettingIndex.WaterSources] = s.WaterSources;
+        v[SettingIndex.ExtraWaterSources] = s.ExtraWaterSources;
+        v[SettingIndex.BeyondSixteen] = s.BeyondSixteen ? 1 : 0;
+        v[SettingIndex.MergeBases] = s.MergeBases ? 1 : 0;
+        v[SettingIndex.BuildArea] = s.BuildArea;
+        v[SettingIndex.PlaceReach] = s.PlaceReach;
         foreach (var e in cfg.Entries)
         {
             var i = Array.IndexOf(SettingIndex.Paths, e.Path);
             if (i < 0 || e.FileValue is not { } fv) continue;
-            if (fv is bool b) v[i] = b ? 1 : 0;
-            else if (int.TryParse(Convert.ToString(fv, System.Globalization.CultureInfo.InvariantCulture), out var n)) v[i] = n;
+            if (fv is int n) v[i] = n;
+            else if (fv is bool b) v[i] = b ? 1 : 0;
+            else if (int.TryParse(Convert.ToString(fv, System.Globalization.CultureInfo.InvariantCulture), out var parsed)) v[i] = parsed;
             else if (bool.TryParse(Convert.ToString(fv, System.Globalization.CultureInfo.InvariantCulture), out var bb)) v[i] = bb ? 1 : 0;
         }
-        return v;
     }
 
     // dev.28's TrySet logs a failed write but still returns true. Confirm persistence before claiming it was saved.

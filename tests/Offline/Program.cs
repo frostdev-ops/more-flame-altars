@@ -963,6 +963,7 @@ RunPath("0.5.10 F5 at a placed altar in a hosted world, and the mouse in the vie
 RunPath("0.5.11 placement and inspection hint layout", () => checks += HintChecks.Run());
 RunPath("0.5.13 altar upgrade terrain snapshot chunking", () => checks += SnapshotChecks.Run());
 RunPath("0.5.13 transport padding on wire messages", () => checks += PaddingChecks.Run());
+RunPath("idle CheckSettings ticks allocate zero bytes", () => checks += IdleChecks.Run());
 
 if (failures.Count > 0)
 {

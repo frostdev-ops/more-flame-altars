@@ -327,20 +327,47 @@ public sealed partial class MoreFlameAltarsMod : Mod
     /// <summary>After the settings changed (tick thread): with the hook in, or beyondSixteen just switched on, the altar
     /// settings apply at once, here and in every joined Kiln client. Says what applies when.</summary>
     private int[]? _observedSettings;
+    private readonly int[] _settingsScratch = new int[SettingIndex.Count];
     private long _nextSettingsCheck;
 
     // Kiln emits no event when TrySet restores a restart entry to its running value: look at the saved settings once a
-    // second (a server, or a game that hosts; a joined game follows its server).
+    // second only when a restart entry differs from running or a merge is held (otherwise ConfigChangedEvent fires on
+    // every change away from running, so idle ticks allocate nothing).
     private void CheckSettings(in TickInfo tick)
     {
         var now = Environment.TickCount64;
-        if (_saving || now < _nextSettingsCheck || !IsServerSide) return;
+        if (now < _nextSettingsCheck || _saving || !IsServerSide) return;
         _nextSettingsCheck = now + 1000;
         // a server, or a game that hosts its world, merges by its own settings (a joined game: by the server's, OnLimits)
-        BaseMergeHook.SetEnabled(BaseMergeHook.Installed && _mergeWanted);
-        // a held merge (see _mergeHeld) that has ended: the file's settings apply now, as when they were switched off then
-        if (_observedSettings is { } old && old.SequenceEqual(Saved(Cfg())) && !(_mergeHeld && MergedZonesNow() <= AltarCap)) return;
+        if (BaseMergeHook.Installed && BaseMergeHook.Enabled != _mergeWanted)
+            BaseMergeHook.SetEnabled(_mergeWanted);
+        var cfg = Cfg();
+        if (_observedSettings is { } old)
+        {
+            if (!_mergeHeld && MatchesRunning(old, cfg.Value)) return;
+            SavedInto(cfg, _settingsScratch);
+            if (SameSettings(old, _settingsScratch) && !(_mergeHeld && MergedZonesNow() <= AltarCap)) return;
+        }
         ApplyNow();
+    }
+
+    private static bool MatchesRunning(int[] observed, Settings s) =>
+        observed.Length == SettingIndex.Count &&
+        observed[SettingIndex.Altars] == s.Altars &&
+        observed[SettingIndex.ExtraAltars] == s.ExtraAltars &&
+        observed[SettingIndex.WaterSources] == s.WaterSources &&
+        observed[SettingIndex.ExtraWaterSources] == s.ExtraWaterSources &&
+        observed[SettingIndex.BeyondSixteen] == (s.BeyondSixteen ? 1 : 0) &&
+        observed[SettingIndex.MergeBases] == (s.MergeBases ? 1 : 0) &&
+        observed[SettingIndex.BuildArea] == s.BuildArea &&
+        observed[SettingIndex.PlaceReach] == s.PlaceReach;
+
+    private static bool SameSettings(int[] a, int[] b)
+    {
+        if (a.Length != b.Length) return false;
+        for (var i = 0; i < a.Length; i++)
+            if (a[i] != b[i]) return false;
+        return true;
     }
 
     /// <summary>A dedicated server, or a game that hosts its world: the side whose settings decide the limits.</summary>
