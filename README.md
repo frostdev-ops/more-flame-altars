@@ -8,7 +8,7 @@ a placement preview: while you place an altar, see its build area, its neighbour
 with their base, then pin it and look from above. Look at an altar that already stands and press `F5` to see its
 build area from above the same way.
 
-> **Which version?** This README describes 0.5.13, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
+> **Which version?** This README describes 0.5.14, which needs Kiln 0.2.0-dev.32.24 or later and ships as one `.kiln`
 > file. On Kiln 0.2.0-dev.32.14 to 0.2.0-dev.32.23, use **0.5.7**; on Kiln 0.2.0-dev.31.35 to 0.2.0-dev.32.13, use
 > **0.5.4**, both from [Releases](https://github.com/frostdev-ops/more-flame-altars/releases).
 > On Kiln 0.2.0-dev.29.18 to 0.2.0-dev.31.34, use **0.4.4** (no placement preview).
@@ -413,6 +413,10 @@ that box in pieces of about 4 ms each; the game's own code copies them. A new al
 it is, and so are most altars at a world's start, where nobody waits for a step but the bases wait for their turn.
 
 ## What is checked
+
+0.5.14, offline (`tests/Offline`): the look at the settings once a second allocates nothing while they are unchanged (0.5.13:
+about 3.8 KB each time). On a dedicated server (Kiln 0.2.0-dev.33.38, three bot players standing still) the mod took about
+0.002 ms of a server step with 0.5.13 and with this change.
 
 0.5.13, on real dedicated servers (build 27410843 under Wine, Kiln 0.2.0-dev.33.35, a bot player, `tests/StepLab`), five
 runs of 0.5.12 and three of 0.5.13 with 5, 33 and 43 altars (28 of them at level 4) and with nine altars side by side: the

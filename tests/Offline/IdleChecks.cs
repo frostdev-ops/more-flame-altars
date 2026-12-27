@@ -35,7 +35,7 @@ internal static class IdleChecks
             var mod = new MoreFlameAltarsMod();
             var logger = (Logger)Activator.CreateInstance(typeof(Logger), instance, null, [0UL], null)!;
             var context = (ModContext)Activator.CreateInstance(typeof(ModContext), instance, null,
-                [new ModInfo("more-flame-altars", "More Flame Altars", "0.5.13", ""), logger, ""], null)!;
+                [new ModInfo("more-flame-altars", "More Flame Altars", "0.5.14", ""), logger, ""], null)!;
             typeof(Mod).GetProperty(nameof(Mod.Context))!.SetValue(mod, context);
             modType.GetField("_cfg", instance)!.SetValue(mod, cfg);
             modType.GetField("_observedSettings", instance)!.SetValue(mod, (int[])modType.GetMethod("Saved", statics)!.Invoke(null, [cfg])!);

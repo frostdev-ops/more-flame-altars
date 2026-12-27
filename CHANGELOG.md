@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.14
+
+- **A little less work for the server while nobody changes anything.** The mod looks once a second whether its settings
+  were changed. Until now it wrote itself a new list of all settings for that each time, which the server then had to
+  clear away again. It now compares them without that list. This is a small clean-up: on a server of ours the mod's own
+  part of a server step was about 0.002 milliseconds before and after, so you should not notice a difference.
+- Nothing else changed: altars, build areas, the preview and every setting should work as in 0.5.13.
+- Still needs Kiln 0.2.0-dev.32.24 or later on the server and every player. Replace the old `.kiln` file with the new one. Your settings stay the same.
+
 ## 0.5.13
 
 - **Shorter pause at altar upgrades.** When an altar goes up a level, the game copies the terrain of its whole new build
